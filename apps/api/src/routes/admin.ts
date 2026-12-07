@@ -20,6 +20,16 @@ adminRouter.get('/stats', asyncHandler(async (_req, res) => {
   res.json({ users, properties, visits, pendingProperties, contactMessages });
 }));
 
+adminRouter.get('/reports', asyncHandler(async (_req, res) => {
+  const [propertiesByStatus, visitsByStatus, usersByRole, contactsByStatus] = await Promise.all([
+    Property.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    VisitRequest.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    User.aggregate([{ $group: { _id: { role: '$role', active: '$isActive' }, count: { $sum: 1 } } }, { $sort: { '_id.role': 1, '_id.active': -1 } }]),
+    ContactMessage.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+  ]);
+  res.json({ propertiesByStatus, visitsByStatus, usersByRole, contactsByStatus });
+}));
+
 adminRouter.get('/contacts', asyncHandler(async (_req, res) => {
   const contacts = await ContactMessage.find().sort({ createdAt: -1 }).limit(200);
   res.json({ contacts });
