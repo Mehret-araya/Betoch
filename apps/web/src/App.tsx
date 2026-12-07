@@ -15,6 +15,7 @@ export default function App() {
 
 function Home() {
   const [properties, setProperties] = useState<Property[]>([]);
+  const [pagination, setPagination] = useState({ page: 1, pages: 0, total: 0 });
   const [assessments, setAssessments] = useState<Record<string, { label: string }>>({});
   const [distances, setDistances] = useState<Record<string, number>>({});
   const [state, setState] = useState<LoadState>('loading');
@@ -29,13 +30,14 @@ function Home() {
   const [landmarks, setLandmarks] = useState<{ _id: string; name: string }[]>([]);
   const [sort, setSort] = useState('newest');
 
-  async function loadListings(search = '') {
+  async function loadListings(search = '', page = 1) {
     setState('loading');
     try {
-      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number> }>('/properties', { params: { status: 'AVAILABLE', limit: 50, neighborhood: search || undefined, maxRent: maxRent || undefined, houseType: houseType || undefined, bedrooms: bedrooms || undefined, landmark: landmark || undefined, maxDistanceKm: maxDistanceKm || undefined, sort } });
+      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number>; pagination?: { page: number; pages: number; total: number } }>('/properties', { params: { page, limit: 12, neighborhood: search || undefined, maxRent: maxRent || undefined, houseType: houseType || undefined, bedrooms: bedrooms || undefined, landmark: landmark || undefined, maxDistanceKm: maxDistanceKm || undefined, sort } });
       setProperties(data.properties ?? []);
       setAssessments(data.priceAssessments ?? {});
       setDistances(data.distancesKm ?? {});
+      setPagination(data.pagination ?? { page, pages: 0, total: data.properties?.length ?? 0 });
       setState('ready');
     } catch { setState('error'); }
   }
@@ -44,7 +46,7 @@ function Home() {
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
-    void loadListings(query.trim());
+    void loadListings(query.trim(), 1);
     document.getElementById('homes')?.scrollIntoView({ behavior: 'smooth' });
   }
 
@@ -92,6 +94,7 @@ function Home() {
         {state === 'error' && <div className="listing-message listing-error"><p>We couldn’t load homes right now.</p><button className="text-link" onClick={() => void loadListings(query)}>Try again <ArrowRight size={16} /></button></div>}
         {state === 'ready' && properties.length === 0 && <div className="listing-message empty-state"><div className="empty-icon"><Heart size={20} /></div><h3>Your next home is on its way.</h3><p>There aren’t any available listings just yet. Check back soon, or tell a landlord you know about Betoch.</p><Link to="/register" className="text-link">I have a home to list <ArrowRight size={16} /></Link></div>}
         {state === 'ready' && properties.length > 0 && <div className="property-grid">{properties.map((property) => <PropertyCard key={property._id} property={property} priceLabel={assessments[property._id]?.label} distanceKm={distances[property._id]} />)}</div>}
+        {state === 'ready' && pagination.pages > 1 && <nav className="pagination" aria-label="Property search pages"><button type="button" className="row-action" disabled={pagination.page <= 1} onClick={() => void loadListings(query.trim(), pagination.page - 1)}>Previous</button><span>Page {pagination.page} of {pagination.pages} · {pagination.total} homes</span><button type="button" className="row-action" disabled={pagination.page >= pagination.pages} onClick={() => void loadListings(query.trim(), pagination.page + 1)}>Next</button></nav>}
       </section>
 
       <section className="how-section" id="how"><div className="how-intro"><div className="eyebrow eyebrow-light"><span className="eyebrow-line" /> The Betoch way</div><h2>A little less<br /><em>looking.</em> A lot more<br />living.</h2><p>Moving is a big enough thing. Finding your place should feel a little easier.</p><a className="button button-light" href="#homes">Find your place <ArrowRight size={16} /></a></div><div className="steps"><div className="step"><span>01</span><div><h3>Start with what matters</h3><p>Look by neighborhood, budget, and the things that make a house feel like yours.</p></div><ChevronDown size={18} /></div><div className="step"><span>02</span><div><h3>See the whole picture</h3><p>Get clear monthly rent, home details, and useful context in one place.</p></div><ChevronDown size={18} /></div><div className="step"><span>03</span><div><h3>Make a real connection</h3><p>Ask for a visit directly and hear back from the person who knows the home best.</p></div><ChevronDown size={18} /></div></div></section>
@@ -146,6 +149,16 @@ function axiosMessage(error: unknown): string {
 
 function ContactInbox({ contacts, onUpdate }: { contacts: Record<string, unknown>[]; onUpdate: (id: string, status: string) => void }) {
   return <div className="dashboard-list"><h2>Contact messages</h2>{contacts.length === 0 ? <p className="dash-empty">No messages have come in.</p> : contacts.map((contact) => <article className="dash-row contact-row" key={String(contact._id)}><div><strong>{String(contact.subject)} · {String(contact.status)}</strong><span>{String(contact.name)} · {String(contact.email)} · {contact.createdAt ? new Date(String(contact.createdAt)).toLocaleString() : ''}</span><p className="contact-message-text">{String(contact.message)}</p></div>{contact.status !== 'RESOLVED' && <button className="row-action" onClick={() => onUpdate(String(contact._id), contact.status === 'NEW' ? 'REVIEWED' : 'RESOLVED')}>{contact.status === 'NEW' ? 'Mark reviewed' : 'Resolve'}</button>}</article>)}</div>;
+}
+
+function AdminReports({ reports }: { reports: Record<string, Array<Record<string, unknown>>> | null }) {
+  const sections = [
+    { title: 'Listings by status', rows: reports?.propertiesByStatus ?? [], label: (row: Record<string, unknown>) => String(row._id) },
+    { title: 'Visits by status', rows: reports?.visitsByStatus ?? [], label: (row: Record<string, unknown>) => String(row._id) },
+    { title: 'Users by role', rows: reports?.usersByRole ?? [], label: (row: Record<string, unknown>) => { const id = row._id as { role?: string; active?: boolean }; return `${id.role ?? 'Unknown'} · ${id.active ? 'Active' : 'Inactive'}`; } },
+    { title: 'Contact messages', rows: reports?.contactsByStatus ?? [], label: (row: Record<string, unknown>) => String(row._id) },
+  ];
+  return <div className="dashboard-list"><h2>Platform reports</h2><div className="report-grid">{sections.map((section) => <section className="report-section" key={section.title}><h3>{section.title}</h3>{section.rows.length ? section.rows.map((row, index) => <div className="report-row" key={`${section.title}-${index}`}><span>{section.label(row)}</span><strong>{Number(row.count ?? 0)}</strong></div>) : <p className="dash-empty">No records yet.</p>}</section>)}</div></div>;
 }
 
 function PropertyPage() {
@@ -251,6 +264,7 @@ function ProfileForm({ user, onUpdate }: { user: { name: string; phone?: string;
 
 function AdminDashboard() {
   const [stats, setStats] = useState<Record<string, number>>({});
+  const [reports, setReports] = useState<Record<string, Array<Record<string, unknown>>> | null>(null);
   const [users, setUsers] = useState<Record<string, unknown>[]>([]);
   const [properties, setProperties] = useState<Record<string, unknown>[]>([]);
   const [neighborhoods, setNeighborhoods] = useState<{ _id: string; name: string }[]>([]);
@@ -259,7 +273,7 @@ function AdminDashboard() {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    void Promise.all([api.get('/admin/stats'), api.get('/admin/users'), api.get('/admin/properties'), api.get('/properties/neighborhoods'), api.get('/admin/contacts')]).then(([s, u, p, n, c]) => { setStats(s.data); setUsers(u.data.users); setProperties(p.data.properties); setNeighborhoods(n.data.neighborhoods); setContacts(c.data.contacts); }).catch((e) => setError(axiosMessage(e)));
+    void Promise.all([api.get('/admin/stats'), api.get('/admin/reports'), api.get('/admin/users'), api.get('/admin/properties'), api.get('/properties/neighborhoods'), api.get('/admin/contacts')]).then(([s, r, u, p, n, c]) => { setStats(s.data); setReports(r.data); setUsers(u.data.users); setProperties(p.data.properties); setNeighborhoods(n.data.neighborhoods); setContacts(c.data.contacts); }).catch((e) => setError(axiosMessage(e)));
   }, [revision]);
   async function moderate(id: string, status: string) {
     try { await api.patch(`/admin/properties/${id}/moderation`, { status }); setRevision((n) => n + 1); } catch (e) { setError(axiosMessage(e)); }
@@ -280,5 +294,5 @@ function AdminDashboard() {
     try { await api.post('/admin/landmarks', { name: values.name, neighborhood: values.neighborhood, coordinates: [Number(values.longitude), Number(values.latitude)] }); setSetupMessage('Landmark added for distance filtering.'); form.reset(); setRevision((n) => n + 1); }
     catch (e) { setSetupMessage(axiosMessage(e)); }
   }
-  return <main className="dashboard-wrap"><header className="dash-header"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><Link className="text-link" to="/dashboard">Dashboard</Link></header><section className="dashboard-content"><div className="eyebrow"><span className="eyebrow-line" /> ADMINISTRATION</div><h1>Betoch at a glance.</h1>{error && <div className="form-error">{error}</div>}<div className="stats-grid">{Object.entries(stats).map(([label, value]) => <div className="stat-card" key={label}><strong>{value}</strong><span>{label.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</span></div>)}</div><div className="dashboard-list"><h2>Neighborhood setup</h2><form className="profile-form" onSubmit={createNeighborhood}><label>Name<input name="name" required minLength={2} maxLength={100} /></label><label>City<input name="city" defaultValue="Addis Ababa" /></label><label>Longitude <span className="optional-label">(optional)</span><input name="longitude" type="number" min="-180" max="180" step="any" /></label><label>Latitude <span className="optional-label">(optional)</span><input name="latitude" type="number" min="-90" max="90" step="any" /></label><button className="button button-dark">Add neighborhood</button>{setupMessage && <span className="form-feedback" role="status">{setupMessage}</span>}</form><h2>Landmarks for distance search</h2><form className="profile-form" onSubmit={createLandmark}><label>Landmark name<input name="name" required minLength={2} maxLength={120} /></label><label>Neighborhood<select name="neighborhood" required defaultValue=""><option value="" disabled>Select a neighborhood</option>{neighborhoods.map((n) => <option key={n._id} value={n._id}>{n.name}</option>)}</select></label><label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" required /></label><label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" required /></label><button className="button button-dark" disabled={!neighborhoods.length}>Add landmark</button>{setupMessage && <span className="form-feedback" role="status">{setupMessage}</span>}</form></div><div className="dashboard-list"><h2>Listings to review</h2>{properties.length === 0 ? <p className="dash-empty">No listings are waiting for review.</p> : properties.map((p) => <article className="dash-row" key={String(p._id)}><div><strong>{String(p.title)}</strong><span>{String((p.landlord as { email?: string })?.email || '')} · {String(p.status)}</span></div><div className="row-actions"><button onClick={() => void moderate(String(p._id), 'AVAILABLE')}>Approve</button><button onClick={() => void moderate(String(p._id), 'REJECTED')}>Reject</button></div></article>)}</div><ContactInbox contacts={contacts} onUpdate={updateContact} /><div className="dashboard-list"><h2>Accounts</h2>{users.map((user) => <article className="dash-row" key={String(user._id)}><div><strong>{String(user.name)} · {String(user.role)}</strong><span>{String(user.email)} · {user.isActive ? 'Active' : 'Inactive'}</span></div><button className="row-action" onClick={() => void activate(String(user._id), !user.isActive)}>{user.isActive ? 'Deactivate' : 'Activate'}</button></article>)}</div></section></main>;
+  return <main className="dashboard-wrap"><header className="dash-header"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><Link className="text-link" to="/dashboard">Dashboard</Link></header><section className="dashboard-content"><div className="eyebrow"><span className="eyebrow-line" /> ADMINISTRATION</div><h1>Betoch at a glance.</h1>{error && <div className="form-error">{error}</div>}<div className="stats-grid">{Object.entries(stats).map(([label, value]) => <div className="stat-card" key={label}><strong>{value}</strong><span>{label.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</span></div>)}</div><AdminReports reports={reports} /><div className="dashboard-list"><h2>Neighborhood setup</h2><form className="profile-form" onSubmit={createNeighborhood}><label>Name<input name="name" required minLength={2} maxLength={100} /></label><label>City<input name="city" defaultValue="Addis Ababa" /></label><label>Longitude <span className="optional-label">(optional)</span><input name="longitude" type="number" min="-180" max="180" step="any" /></label><label>Latitude <span className="optional-label">(optional)</span><input name="latitude" type="number" min="-90" max="90" step="any" /></label><button className="button button-dark">Add neighborhood</button>{setupMessage && <span className="form-feedback" role="status">{setupMessage}</span>}</form><h2>Landmarks for distance search</h2><form className="profile-form" onSubmit={createLandmark}><label>Landmark name<input name="name" required minLength={2} maxLength={120} /></label><label>Neighborhood<select name="neighborhood" required defaultValue=""><option value="" disabled>Select a neighborhood</option>{neighborhoods.map((n) => <option key={n._id} value={n._id}>{n.name}</option>)}</select></label><label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" required /></label><label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" required /></label><button className="button button-dark" disabled={!neighborhoods.length}>Add landmark</button>{setupMessage && <span className="form-feedback" role="status">{setupMessage}</span>}</form></div><div className="dashboard-list"><h2>Listings to review</h2>{properties.length === 0 ? <p className="dash-empty">No listings are waiting for review.</p> : properties.map((p) => <article className="dash-row" key={String(p._id)}><div><strong>{String(p.title)}</strong><span>{String((p.landlord as { email?: string })?.email || '')} · {String(p.status)}</span></div><div className="row-actions"><button onClick={() => void moderate(String(p._id), 'AVAILABLE')}>Approve</button><button onClick={() => void moderate(String(p._id), 'REJECTED')}>Reject</button></div></article>)}</div><ContactInbox contacts={contacts} onUpdate={updateContact} /><div className="dashboard-list"><h2>Accounts</h2>{users.map((user) => <article className="dash-row" key={String(user._id)}><div><strong>{String(user.name)} · {String(user.role)}</strong><span>{String(user.email)} · {user.isActive ? 'Active' : 'Inactive'}</span></div><button className="row-action" onClick={() => void activate(String(user._id), !user.isActive)}>{user.isActive ? 'Deactivate' : 'Activate'}</button></article>)}</div></section></main>;
 }
