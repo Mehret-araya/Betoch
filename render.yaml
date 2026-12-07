@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: betoch-api
+    runtime: node
+    rootDir: .
+    buildCommand: npm ci && npm run build --workspace @betoch/api
+    startCommand: npm run start --workspace @betoch/api
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        sync: false
