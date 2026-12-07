@@ -518,31 +518,83 @@ function PropertyForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [createdId, setCreatedId] = useState('');
+  const [selectedPhotos, setSelectedPhotos] = useState(0);
+
   useEffect(() => {
-    void api.get('/properties/neighborhoods').then(({ data }) => setNeighborhoods(data.neighborhoods));
-    if (id) void api.get('/properties/mine').then(({ data }) => setExisting(data.properties.find((property: Record<string, unknown>) => property._id === id) || null)).catch((e) => setLoadError(axiosMessage(e)));
+    void api.get('/properties/neighborhoods').then(({ data }) => setNeighborhoods(data.neighborhoods)).catch((e) => setLoadError(axiosMessage(e)));
+    if (id) void api.get('/properties/mine').then(({ data }) => {
+      const found = data.properties.find((property: Record<string, unknown>) => property._id === id) || null;
+      if (!found) setLoadError('We could not find that listing.');
+      setExisting(found);
+    }).catch((e) => setLoadError(axiosMessage(e)));
   }, [id]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setBusy(true);
     const values = Object.fromEntries(new FormData(event.currentTarget));
     const files = new FormData(event.currentTarget).getAll('images').filter((value): value is File => value instanceof File && value.size > 0);
+    let propertySaved = Boolean(createdId);
     try {
       let propertyId = createdId;
       if (!propertyId) {
         const body = { title: values.title, description: values.description, rent: Number(values.rent), houseType: values.houseType, bedrooms: Number(values.bedrooms), bathrooms: Number(values.bathrooms), neighborhood: values.neighborhood, coordinates: [Number(values.longitude), Number(values.latitude)] };
         const { data } = id ? await api.patch(`/properties/${id}`, body) : await api.post('/properties', body);
-        propertyId = data.property._id; setCreatedId(propertyId);
+        propertyId = data.property._id;
+        propertySaved = true;
+        setCreatedId(propertyId);
       }
-      if (files.length) { const uploads = new FormData(); files.forEach((file) => uploads.append('images', file)); await api.post(`/properties/${propertyId}/images`, uploads); }
+      if (files.length) {
+        const uploads = new FormData();
+        files.forEach((file) => uploads.append('images', file));
+        await api.post(`/properties/${propertyId}/images`, uploads);
+      }
       navigate('/dashboard');
-    } catch (e) { setError(`${createdId ? '' : 'Your listing was saved. '}${axiosMessage(e)}${!createdId ? ' You can choose the images again and submit to finish uploading.' : ''}`); } finally { setBusy(false); }
+    } catch (e) {
+      setError(propertySaved && !id ? `Your listing was saved, but photo upload failed: ${axiosMessage(e)} You can choose the images again and submit to finish uploading.` : axiosMessage(e));
+    } finally { setBusy(false); }
   }
+
   const neighborhood = existing?.neighborhood as { _id?: string } | string | undefined;
   const currentNeighborhood = typeof neighborhood === 'string' ? neighborhood : neighborhood?._id || '';
   const location = existing?.location as { coordinates?: number[] } | undefined;
   const currentImages = (existing?.images as string[] | undefined) || [];
-  if (id && !existing) return <main className="form-page"><Link className="text-link" to="/dashboard">← Back to dashboard</Link><p>{loadError || 'Loading your listing…'}</p></main>;
-  return <main className="form-page"><Link className="text-link" to="/dashboard">← Back to dashboard</Link><section className="form-panel"><div className="eyebrow"><span className="eyebrow-line" /> LANDLORD TOOLS</div><h1>{id ? 'Update your home.' : 'Tell us about your home.'}</h1><p>New listings are reviewed by Betoch before they appear publicly.</p>{currentImages.length > 0 && <div className="managed-images"><h2>Current photos</h2>{currentImages.map((image) => <div key={image}><img src={imageUrl(image)} alt="Property listing" /><button type="button" onClick={async () => { const imageId = image.split('/').at(-1); if (id && imageId) { try { const { data } = await api.delete(`/properties/${id}/images/${imageId}`); setExisting((current) => current ? { ...current, images: data.images } : current); } catch (e) { setError(axiosMessage(e)); } } }}>Remove</button></div>)}</div>}<form className="auth-form listing-form" onSubmit={submit}><label>Listing title<input name="title" minLength={8} maxLength={140} required placeholder="A bright two bedroom near Bole" defaultValue={String(existing?.title || '')} /></label><label>About the home<textarea name="description" rows={5} minLength={20} maxLength={4000} required defaultValue={String(existing?.description || '')} /></label><div className="form-columns"><label>Monthly rent (ETB)<input name="rent" type="number" min="1" required defaultValue={String(existing?.rent || '')} /></label><label>Home type<select name="houseType" defaultValue={String(existing?.houseType || 'APARTMENT')}><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option><option value="OTHER">Other</option></select></label></div><div className="form-columns"><label>Bedrooms<input name="bedrooms" type="number" min="0" defaultValue={String(existing?.bedrooms ?? 1)} required /></label><label>Bathrooms<input name="bathrooms" type="number" min="1" defaultValue={String(existing?.bathrooms ?? 1)} required /></label></div><label>Neighborhood<select name="neighborhood" required defaultValue={currentNeighborhood}><option value="" disabled>Select a neighborhood</option>{neighborhoods.map((n) => <option key={n._id} value={n._id}>{n.name}</option>)}</select>{neighborhoods.length === 0 && <small>Neighborhoods are being set up. Please check back soon.</small>}</label><div className="form-columns"><label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={String(location?.coordinates?.[0] ?? '')} /></label><label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={String(location?.coordinates?.[1] ?? '')} /></label></div><label>Add photos <span className="optional-label">(up to 8 JPG, PNG, or WebP files · 5 MB each)</span><input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>{error && <div className="form-error">{error}</div>}<button className="button button-dark auth-submit" disabled={busy || !neighborhoods.length}>{busy ? 'Saving…' : id ? 'Save listing and upload photos' : 'Submit for review'} <ArrowRight size={16} /></button></form></section></main>;
+
+  return <div className="dashboard-wrap">
+    <header className="dash-header">
+      <Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link>
+      <Link className="text-link" to="/dashboard">← Back to dashboard</Link>
+    </header>
+    <main className="form-page">
+      {id && !existing
+        ? <div className={loadError ? 'listing-message listing-error' : 'listing-message'} role={loadError ? 'alert' : undefined}>{!loadError && <span className="spinner" />}<p>{loadError || 'Loading your listing…'}</p></div>
+        : <section className="form-panel">
+          <div className="eyebrow"><span className="eyebrow-line" /> LANDLORD TOOLS</div>
+          <h1>{id ? 'Update your home.' : 'Tell us about your home.'}</h1>
+          <p>New listings are reviewed by Betoch before they appear publicly.</p>
+          {currentImages.length > 0 && <div className="managed-images"><h2>Current photos</h2>{currentImages.map((image) => <div key={image}><img src={imageUrl(image)} alt="Property listing" /><button type="button" onClick={async () => { const imageId = image.split('/').at(-1); if (id && imageId) { try { const { data } = await api.delete(`/properties/${id}/images/${imageId}`); setExisting((current) => current ? { ...current, images: data.images } : current); } catch (e) { setError(axiosMessage(e)); } } }}>Remove</button></div>)}</div>}
+          <form className="auth-form listing-form" onSubmit={submit}>
+            <label>Listing title<input name="title" minLength={8} maxLength={140} required placeholder="A bright two bedroom near Bole" defaultValue={String(existing?.title || '')} /></label>
+            <label>About the home<textarea name="description" rows={5} minLength={20} maxLength={4000} required defaultValue={String(existing?.description || '')} /></label>
+            <div className="form-columns">
+              <label>Monthly rent (ETB)<input name="rent" type="number" min="1" required defaultValue={String(existing?.rent || '')} /></label>
+              <label>Home type<select name="houseType" defaultValue={String(existing?.houseType || 'APARTMENT')}><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option><option value="OTHER">Other</option></select></label>
+            </div>
+            <div className="form-columns">
+              <label>Bedrooms<input name="bedrooms" type="number" min="0" defaultValue={String(existing?.bedrooms ?? 1)} required /></label>
+              <label>Bathrooms<input name="bathrooms" type="number" min="1" defaultValue={String(existing?.bathrooms ?? 1)} required /></label>
+            </div>
+            <label>Neighborhood<select name="neighborhood" required defaultValue={currentNeighborhood}><option value="" disabled>Select a neighborhood</option>{neighborhoods.map((n) => <option key={n._id} value={n._id}>{n.name}</option>)}</select>{neighborhoods.length === 0 && <small>Neighborhoods are being set up. Please check back soon.</small>}</label>
+            <div className="form-columns">
+              <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={String(location?.coordinates?.[0] ?? '')} /></label>
+              <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={String(location?.coordinates?.[1] ?? '')} /></label>
+            </div>
+            <label>Add photos <span className="optional-label">(up to 8 JPG, PNG, or WebP files · 5 MB each)</span><input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => setSelectedPhotos(e.currentTarget.files?.length ?? 0)} />{selectedPhotos > 0 && <small>{selectedPhotos} {selectedPhotos === 1 ? 'photo' : 'photos'} selected for upload</small>}</label>
+            {error && <div className="form-error" role="alert">{error}</div>}
+            <button className="button button-dark auth-submit" disabled={busy || !neighborhoods.length}>{busy ? 'Saving…' : id ? 'Save listing and upload photos' : 'Submit for review'} <ArrowRight size={16} /></button>
+          </form>
+        </section>}
+    </main>
+  </div>;
 }
 
 function ProfileForm({ user, onUpdate }: { user: { name: string; phone?: string; email?: string }; onUpdate: (profile: { name: string; phone?: string }) => void }) {
