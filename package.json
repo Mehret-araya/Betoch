@@ -1,0 +1,6 @@
+{
+  "name": "betoch",
+  "private": true,
+  "workspaces": ["apps/web", "apps/api"],
+  "scripts": { "dev:web": "npm --workspace @betoch/web run dev", "dev:api": "npm --workspace @betoch/api run dev", "build": "npm --workspace @betoch/api run build && npm --workspace @betoch/web run build", "test": "npm --workspace @betoch/api test && npm --workspace @betoch/web test", "test:a11y": "npm --workspace @betoch/web run test:a11y" }
+}
