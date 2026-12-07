@@ -1,6 +1,5 @@
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
-import app from './app.js';
 import { connectDatabase } from './config/database.js';
 import { User } from './models/User.js';
 import { Property } from './models/Property.js';
@@ -13,6 +12,7 @@ import { ContactMessage } from './models/ContactMessage.js';
 // This works both from src/server.ts (tsx) and dist/server.js (production build).
 const apiEnvPath = fileURLToPath(new URL('../.env', import.meta.url));
 dotenv.config({ path: apiEnvPath });
+const { default: app } = await import('./app.js');
 
 const port = Number(process.env.PORT) || 4000;
 const mongoUri = process.env.MONGODB_URI;
