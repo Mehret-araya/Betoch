@@ -31,6 +31,9 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _ne
     return;
   }
   const status = error instanceof HttpError ? error.status : 500;
-  if (status >= 500) console.error(error);
+  if (status >= 500) {
+    // Avoid logging raw database/driver errors, which may contain connection details.
+    console.error('Unhandled API error', { type: error instanceof Error ? error.constructor.name : 'UnknownError' });
+  }
   res.status(status).json({ error: status >= 500 ? 'Internal server error' : (error as Error).message });
 };
