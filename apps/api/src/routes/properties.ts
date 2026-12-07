@@ -28,7 +28,7 @@ const searchInput = z.object({
   neighborhood: z.string().trim().max(100).optional(), maxRent: z.coerce.number().positive().optional(),
   houseType: z.enum(['APARTMENT', 'HOUSE', 'STUDIO', 'VILLA', 'OTHER']).optional(), bedrooms: z.coerce.number().int().min(0).max(30).optional(),
   landmark: z.string().refine((value) => Types.ObjectId.isValid(value)).optional(), maxDistanceKm: z.coerce.number().positive().max(100).optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(12), sort: z.enum(['newest', 'price_asc', 'price_desc']).default('newest'),
+  page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(12), sort: z.enum(['newest', 'price_asc', 'price_desc']).default('newest'),
 }).partial();
 const acceptedImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const imageUpload = multer({
@@ -71,20 +71,21 @@ propertiesRouter.get('/', asyncHandler(async (req, res) => {
     const landmark = await Landmark.findById(landmarkId).select('location');
     if (landmark?.location?.coordinates?.length === 2) landmarkCoordinates = landmark.location.coordinates as [number, number];
     else filter._id = null;
-    if (landmarkCoordinates) filter.location = { $nearSphere: { $geometry: { type: 'Point', coordinates: landmarkCoordinates }, $maxDistance: maxDistanceKm * 1000 } };
+    if (landmarkCoordinates) filter.location = { $geoWithin: { $centerSphere: [landmarkCoordinates, maxDistanceKm / 6371] } };
   }
   const limit = query.limit ?? 12;
+  const page = query.page ?? 1;
+  const skip = (page - 1) * limit;
   const sort: Record<string, 1 | -1> = query.sort === 'price_asc' ? { rent: 1 } : query.sort === 'price_desc' ? { rent: -1 } : { createdAt: -1 };
-  const candidates = await Property.find(filter).populate('neighborhood', 'name city').sort(sort).limit(landmarkCoordinates ? 5000 : limit).lean();
+  const candidateQuery = Property.find(filter).populate('neighborhood', 'name city').sort(sort);
+  const [properties, total] = await Promise.all([candidateQuery.skip(skip).limit(limit).lean(), Property.countDocuments(filter)]);
   const distances = new Map<string, number>();
-  const matching = landmarkCoordinates ? candidates.filter((property) => {
-    const coordinates = property.location?.coordinates;
-    if (!coordinates || coordinates.length !== 2) return false;
-    const distance = haversineKm(coordinates as [number, number], landmarkCoordinates!);
-    distances.set(property._id.toString(), Number(distance.toFixed(2)));
-    return distance <= maxDistanceKm;
-  }) : candidates;
-  const properties = matching.slice(0, limit);
+  if (landmarkCoordinates) {
+    for (const property of properties) {
+      const coordinates = property.location?.coordinates as [number, number];
+      distances.set(property._id.toString(), Number(haversineKm(coordinates, landmarkCoordinates).toFixed(2)));
+    }
+  }
   const groups = properties.map((property) => {
     const neighborhoodId = property.neighborhood && typeof property.neighborhood === 'object' && '_id' in property.neighborhood ? property.neighborhood._id : property.neighborhood;
     return { property, neighborhoodId, key: `${String(neighborhoodId)}:${property.houseType}` };
@@ -96,7 +97,7 @@ propertiesRouter.get('/', asyncHandler(async (req, res) => {
     rentGroups.set(key, [...(rentGroups.get(key) ?? []), { id: comparable._id.toString(), rent: comparable.rent }]);
   }
   const assessments = groups.map(({ property, key }) => [property._id.toString(), priceAssessment(property.rent, (rentGroups.get(key) ?? []).filter((item) => item.id !== property._id.toString()).map((item) => item.rent))] as const);
-  res.json({ properties, priceAssessments: Object.fromEntries(assessments), distancesKm: Object.fromEntries(distances) });
+  res.json({ properties, priceAssessments: Object.fromEntries(assessments), distancesKm: Object.fromEntries(distances), pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }));
 
 propertiesRouter.get('/mine', authenticate, allowRoles('LANDLORD', 'ADMIN'), asyncHandler(async (req, res) => {
@@ -199,6 +200,12 @@ propertiesRouter.patch('/:id', authenticate, allowRoles('LANDLORD', 'ADMIN'), as
   Object.assign(property, fields);
   if (coordinates) property.location = { type: 'Point', coordinates };
   await property.save();
+  if (patch.status === 'RENTED') {
+    await VisitRequest.updateMany(
+      { property: property._id, status: 'PENDING' },
+      { $set: { status: 'REJECTED', responseNote: 'The property is no longer available.' } },
+    );
+  }
   res.json({ property });
 }));
 
