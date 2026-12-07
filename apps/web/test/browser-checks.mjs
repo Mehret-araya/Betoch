@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { createServer } from 'vite';
+import { chromium } from 'playwright-core';
+
+const require = createRequire(import.meta.url);
+const browserPaths = process.platform === 'win32'
+  ? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe']
+  : ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'];
+const executablePath = process.env.BETOCH_BROWSER || browserPaths.find((candidate) => existsSync(candidate));
+if (!executablePath) throw new Error('No Chromium browser was found. Set BETOCH_BROWSER to a Chrome or Edge executable path.');
+
+const server = await createServer({ configFile: resolve('vite.config.ts'), server: { host: '127.0.0.1', port: 0, strictPort: false } });
+let browser;
+try {
+  await server.listen();
+  const origin = server.resolvedUrls.local[0].replace(/\/$/, '');
+  browser = await chromium.launch({ headless: true, executablePath });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/api/properties**', (route) => route.fulfill({ json: { properties: [], priceAssessments: {}, distancesKm: {} } }));
+  await page.route('**/api/properties/landmarks', (route) => route.fulfill({ json: { landmarks: [] } }));
+  await page.goto(origin);
+  await page.getByRole('heading', { level: 1, name: /Somewhere/ }).waitFor();
+  const homeWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+  assert.ok(homeWidth.scroll <= homeWidth.client, `Home horizontally overflows on mobile: ${JSON.stringify(homeWidth)}`);
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Find a home' }).waitFor();
+  await page.getByRole('button', { name: 'Close menu' }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktopWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+  assert.ok(desktopWidth.scroll <= desktopWidth.client, `Home horizontally overflows on desktop: ${JSON.stringify(desktopWidth)}`);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  const homeA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
+  assert.deepEqual(homeA11y, [], `Home accessibility violations:\n${homeA11y.join('\n')}`);
+
+  await page.route('**/api/contact', (route) => route.fulfill({ status: 201, json: { message: 'Thanks for reaching out. The Betoch team will review your note.' } }));
+  await page.goto(`${origin}/contact`);
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  await page.locator('.contact-panel').waitFor();
+  await page.getByLabel('Your name').fill('Aster Tesfaye');
+  await page.getByLabel('Email address').fill('aster@example.com');
+  await page.getByLabel('Subject').fill('Question about a listing');
+  await page.getByLabel('Your message').fill('Please help me understand how to arrange a visit.');
+  await page.getByRole('button', { name: /Send your message/ }).click();
+  await page.getByRole('heading', { name: 'Thanks for reaching out.' }).waitFor();
+  const contactWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+  assert.ok(contactWidth.scroll <= contactWidth.client, `Contact page horizontally overflows on mobile: ${JSON.stringify(contactWidth)}`);
+  const contactA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
+  assert.deepEqual(contactA11y, [], `Contact accessibility violations:\n${contactA11y.join('\n')}`);
+
+  await page.unroute('**/api/contact');
+  await page.route('**/api/auth/register', (route) => route.fulfill({ status: 201, json: { token: 'browser-test-token', user: { id: 'user-1', name: 'Aster Tesfaye', role: 'LANDLORD' } } }));
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: { id: 'user-1', name: 'Aster Tesfaye', email: 'aster@example.com', role: 'LANDLORD' } } }));
+  await page.route('**/api/visits', (route) => route.fulfill({ json: { visits: [] } }));
+  await page.route('**/api/properties/mine', (route) => route.fulfill({ json: { properties: [{ _id: 'property-1', title: 'A home near Bole', rent: 24000, status: 'AVAILABLE' }] } }));
+  await page.route('**/api/properties/mine/stats', (route) => route.fulfill({ json: { properties: { total: 1, available: 1, rented: 0, pending: 0 }, visits: { pending: 2 }, byProperty: { 'property-1': { total: 2, pending: 2 } } } }));
+  await page.goto(`${origin}/register`);
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  const registerA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
+  assert.deepEqual(registerA11y, [], `Registration accessibility violations:\n${registerA11y.join('\n')}`);
+  const registerWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+  assert.ok(registerWidth.scroll <= registerWidth.client, `Registration page horizontally overflows on mobile: ${JSON.stringify(registerWidth)}`);
+  await page.getByLabel('Your name').fill('Aster Tesfaye');
+  await page.getByLabel('Phone number (optional)').fill('+251911000000');
+  await page.getByRole('combobox').selectOption('LANDLORD');
+  await page.getByLabel('Email address').fill('aster@example.com');
+  await page.getByLabel('Password').fill('StrongPass123!');
+  await page.getByRole('button', { name: /Create account/ }).click();
+  await page.getByRole('heading', { name: 'Welcome, Aster Tesfaye.' }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('betoch-token')), 'browser-test-token');
+  await page.getByText('All listings').waitFor();
+  await page.getByText(/2 visits · 2 pending/).waitFor();
+
+  await page.addInitScript(() => localStorage.setItem('betoch-token', 'admin-browser-token'));
+  await page.route('**/api/admin/stats', (route) => route.fulfill({ json: { users: 2, properties: 1, visits: 1, pendingProperties: 0, contactMessages: 1 } }));
+  await page.route('**/api/admin/users', (route) => route.fulfill({ json: { users: [] } }));
+  await page.route('**/api/admin/properties', (route) => route.fulfill({ json: { properties: [] } }));
+  await page.route('**/api/properties/neighborhoods', (route) => route.fulfill({ json: { neighborhoods: [] } }));
+  await page.route('**/api/admin/contacts', (route) => route.fulfill({ json: { contacts: [{ _id: 'contact-1', name: 'Aster Tesfaye', email: 'aster@example.com', subject: 'Question about a listing', message: 'Please help me understand how to arrange a visit.', status: 'NEW', createdAt: '2026-01-01T12:00:00.000Z' }] } }));
+  let contactStatus;
+  await page.route('**/api/admin/contacts/contact-1/status', async (route) => { contactStatus = route.request().postDataJSON().status; await route.fulfill({ json: { contact: { status: contactStatus } } }); });
+  await page.goto(`${origin}/dashboard/admin`);
+  await page.getByText('Question about a listing · NEW').waitFor();
+  await page.getByRole('button', { name: 'Mark reviewed' }).click();
+  await page.waitForResponse((response) => response.url().includes('/api/admin/contacts/contact-1/status'));
+  assert.equal(contactStatus, 'REVIEWED');
+
+  assert.deepEqual(errors, [], `Browser console errors: ${errors.join('; ')}`);
+  console.info('Browser checks passed: home mobile/desktop overflow, contact/register mobile overflow, mobile nav, home/contact/register axe WCAG 2.1 A/AA, contact submission, and landlord registration/statistics.');
+} finally {
+  await browser?.close();
+  await server.close();
+}
