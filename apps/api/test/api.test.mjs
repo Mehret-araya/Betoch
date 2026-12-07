@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../dist/app.js';
+import { errorHandler } from '../dist/middleware/errors.js';
 
 let server;
 let origin;
@@ -34,6 +35,26 @@ test('unknown routes return a safe JSON 404', async () => {
   const response = await fetch(`${origin}/api/no-such-route`);
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: 'Route not found' });
+});
+
+test('unexpected server errors do not expose raw details in responses or logs', () => {
+  let responseStatus;
+  let responseBody;
+  const logged = [];
+  const originalConsoleError = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    errorHandler(new Error('mongodb+srv://user:password@example.invalid/private'), {}, {
+      status(code) { responseStatus = code; return this; },
+      json(body) { responseBody = body; return this; },
+    }, () => {});
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(responseStatus, 500);
+  assert.deepEqual(responseBody, { error: 'Internal server error' });
+  assert.equal(JSON.stringify(logged).includes('password'), false);
+  assert.equal(JSON.stringify(logged).includes('example.invalid'), false);
 });
 
 test('login rejects invalid input before touching the database', async () => {
