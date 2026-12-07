@@ -1,0 +1,284 @@
+import { useEffect, useState } from 'react';
+import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import axios from 'axios';
+import { ArrowDown, ArrowRight, Check, ChevronDown, Heart, MapPin, Menu, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { api, imageUrl, type Property } from './lib/api';
+import { PropertyCard } from './components/PropertyCard';
+import { Button } from './components/ui/button';
+
+type LoadState = 'loading' | 'ready' | 'error';
+
+export default function App() {
+  return <Routes><Route path="/" element={<Home />} /><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/contact" element={<ContactPage />} /><Route path="/properties/:id" element={<PropertyPage />} /><Route path="/dashboard" element={<Dashboard />} /><Route path="/dashboard/new-property" element={<PropertyForm />} /><Route path="/dashboard/properties/:id/edit" element={<PropertyForm />} /><Route path="/dashboard/admin" element={<AdminDashboard />} /><Route path="*" element={<main className="listing-message"><div><h2>We couldn’t find that page.</h2><Link className="text-link" to="/">Back to Betoch <ArrowRight size={16} /></Link></div></main>} />
+  </Routes>;
+}
+
+function Home() {
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [assessments, setAssessments] = useState<Record<string, { label: string }>>({});
+  const [distances, setDistances] = useState<Record<string, number>>({});
+  const [state, setState] = useState<LoadState>('loading');
+  const [query, setQuery] = useState('');
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [maxRent, setMaxRent] = useState('');
+  const [houseType, setHouseType] = useState('');
+  const [bedrooms, setBedrooms] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [maxDistanceKm, setMaxDistanceKm] = useState('');
+  const [landmarks, setLandmarks] = useState<{ _id: string; name: string }[]>([]);
+  const [sort, setSort] = useState('newest');
+
+  async function loadListings(search = '') {
+    setState('loading');
+    try {
+      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number> }>('/properties', { params: { status: 'AVAILABLE', limit: 50, neighborhood: search || undefined, maxRent: maxRent || undefined, houseType: houseType || undefined, bedrooms: bedrooms || undefined, landmark: landmark || undefined, maxDistanceKm: maxDistanceKm || undefined, sort } });
+      setProperties(data.properties ?? []);
+      setAssessments(data.priceAssessments ?? {});
+      setDistances(data.distancesKm ?? {});
+      setState('ready');
+    } catch { setState('error'); }
+  }
+
+  useEffect(() => { void loadListings(); void api.get('/properties/landmarks').then(({ data }) => setLandmarks(data.landmarks)); }, []);
+
+  function submitSearch(event: React.FormEvent) {
+    event.preventDefault();
+    void loadListings(query.trim());
+    document.getElementById('homes')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  return <div className="site-shell">
+    <header className="topbar">
+      <Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link>
+      <nav className={mobileMenu ? 'nav-links nav-open' : 'nav-links'} aria-label="Main navigation">
+        <a href="#homes" onClick={() => setMobileMenu(false)}>Find a home</a><a href="#how" onClick={() => setMobileMenu(false)}>How it works</a><a href="#about" onClick={() => setMobileMenu(false)}>About Betoch</a>
+      </nav>
+      <div className="nav-actions"><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark nav-cta" to="/register">List your property <ArrowRight size={16} /></Link></div>
+      <button className="menu-toggle" onClick={() => setMobileMenu(!mobileMenu)} aria-label={mobileMenu ? 'Close menu' : 'Open menu'}>{mobileMenu ? <X /> : <Menu />}</button>
+    </header>
+
+    <main>
+      <section className="hero">
+        <div className="hero-copy">
+          <div className="eyebrow"><span className="eyebrow-line" /> A better way to find home</div>
+          <h1>Somewhere<br />you <em>belong.</em></h1>
+          <p className="hero-description">Find a place that feels right. Explore homes across Addis Ababa, with the details you need to make a confident move.</p>
+          <form className="search-box" onSubmit={submitSearch}>
+            <div className="search-input-wrap"><MapPinIcon /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Which neighborhood?" aria-label="Search neighborhood" /></div>
+            <button className="button button-clay search-button" type="submit"><Search size={17} /><span>Find a home</span></button>
+            <button className="filter-button" type="button" aria-label="More filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={18} /></button>
+            {filtersOpen && <div className="search-filters"><label>Max monthly rent <input type="number" min="0" placeholder="Any budget" value={maxRent} onChange={(e) => setMaxRent(e.target.value)} /></label><label>Home type<select value={houseType} onChange={(e) => setHouseType(e.target.value)}><option value="">Any type</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option></select></label><label>Bedrooms<select value={bedrooms} onChange={(e) => setBedrooms(e.target.value)}><option value="">Any</option>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}{n === 5 ? '+' : ''}</option>)}</select></label><label>Near a landmark<select value={landmark} onChange={(e) => setLandmark(e.target.value)}><option value="">Any location</option>{landmarks.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label><label>Within (km)<input type="number" min="0.1" step="0.1" placeholder="Any distance" value={maxDistanceKm} onChange={(e) => setMaxDistanceKm(e.target.value)} /></label><label>Sort by<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label><button className="button button-dark" type="submit">Apply filters</button></div>}
+          </form>
+          <div className="hero-note"><ShieldCheck size={16} /> Listings from local landlords. No surprises.</div>
+        </div>
+        <div className="hero-art" aria-label="Illustration of a home in Addis Ababa">
+          <div className="sun-disc" /><div className="art-plant plant-one">♧</div><div className="art-plant plant-two">♧</div>
+          <div className="art-building building-back"><div className="window-grid"><i /><i /><i /><i /></div></div>
+          <div className="art-building building-front"><div className="roof" /><div className="front-window"><i /><i /></div><div className="front-door" /><div className="balcony" /></div>
+          <div className="art-caption"><span>01 / 03</span><span>A place to begin again</span><ArrowDown size={16} /></div>
+          <div className="hero-stamp"><span>made for</span><strong>Addis</strong><span>and the people in it</span></div>
+        </div>
+        <div className="hero-side-label">ADDIS ABABA · ETHIOPIA</div>
+      </section>
+
+      <section className="trust-strip" id="about">
+        <span>Home search, made more human.</span><div><Check size={16} /> Local neighborhoods</div><div><Check size={16} /> Clear monthly prices</div><div><Check size={16} /> Direct landlord requests</div>
+      </section>
+
+      <section className="listings-section" id="homes">
+        <div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> A good place to start</div><h2>Homes worth<br className="desktop-break" /> coming home to.</h2></div><a href="#homes" className="text-link">Explore all homes <ArrowRight size={17} /></a></div>
+        {state === 'loading' && <div className="listing-message"><span className="spinner" /> Finding available homes…</div>}
+        {state === 'error' && <div className="listing-message listing-error"><p>We couldn’t load homes right now.</p><button className="text-link" onClick={() => void loadListings(query)}>Try again <ArrowRight size={16} /></button></div>}
+        {state === 'ready' && properties.length === 0 && <div className="listing-message empty-state"><div className="empty-icon"><Heart size={20} /></div><h3>Your next home is on its way.</h3><p>There aren’t any available listings just yet. Check back soon, or tell a landlord you know about Betoch.</p><Link to="/register" className="text-link">I have a home to list <ArrowRight size={16} /></Link></div>}
+        {state === 'ready' && properties.length > 0 && <div className="property-grid">{properties.map((property) => <PropertyCard key={property._id} property={property} priceLabel={assessments[property._id]?.label} distanceKm={distances[property._id]} />)}</div>}
+      </section>
+
+      <section className="how-section" id="how"><div className="how-intro"><div className="eyebrow eyebrow-light"><span className="eyebrow-line" /> The Betoch way</div><h2>A little less<br /><em>looking.</em> A lot more<br />living.</h2><p>Moving is a big enough thing. Finding your place should feel a little easier.</p><a className="button button-light" href="#homes">Find your place <ArrowRight size={16} /></a></div><div className="steps"><div className="step"><span>01</span><div><h3>Start with what matters</h3><p>Look by neighborhood, budget, and the things that make a house feel like yours.</p></div><ChevronDown size={18} /></div><div className="step"><span>02</span><div><h3>See the whole picture</h3><p>Get clear monthly rent, home details, and useful context in one place.</p></div><ChevronDown size={18} /></div><div className="step"><span>03</span><div><h3>Make a real connection</h3><p>Ask for a visit directly and hear back from the person who knows the home best.</p></div><ChevronDown size={18} /></div></div></section>
+    </main>
+    <footer className="footer"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><span>Made for finding home in Addis Ababa.</span><div><Link to="/login">Log in</Link><Link to="/register">Join Betoch</Link><Link to="/contact">Contact</Link></div><small>© 2026 Betoch</small></footer>
+  </div>;
+}
+
+function MapPinIcon() { return <span className="pin-icon"><MapPin /></span>; }
+
+export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [role, setRole] = useState<'TENANT' | 'LANDLORD'>('TENANT');
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setBusy(true);
+    const form = new FormData(event.currentTarget);
+    const payload: Record<string, string> = { email: String(form.get('email')), password: String(form.get('password')) };
+    if (mode === 'register') Object.assign(payload, { name: String(form.get('name')), phone: String(form.get('phone') || ''), role });
+    try {
+      const { data } = await api.post('/auth/' + (mode === 'login' ? 'login' : 'register'), payload);
+      localStorage.setItem('betoch-token', data.token);
+      navigate('/dashboard');
+    } catch (e) { setError(axiosMessage(e)); } finally { setBusy(false); }
+  }
+  return <main className="auth-layout"><Link className="brand auth-brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><section className="auth-card"><div className="eyebrow"><span className="eyebrow-line" /> Welcome home</div><h1>{mode === 'login' ? 'Good to see you.' : 'Let’s find your place.'}</h1><p>{mode === 'login' ? 'Sign in to keep your home search moving.' : 'Join Betoch as a tenant or a local landlord.'}</p><form onSubmit={submit} className="auth-form">
+    {mode === 'register' && <><label>Your name<input name="name" required minLength={2} maxLength={100} autoComplete="name" /></label><label>Phone number <span className="optional-label">(optional)</span><input name="phone" autoComplete="tel" /></label><label>I’m here as<select value={role} onChange={(e) => setRole(e.target.value as 'TENANT' | 'LANDLORD')}><option value="TENANT">Looking for a home</option><option value="LANDLORD">Listing a property</option></select></label></>}
+    <label>Email address<input name="email" type="email" required maxLength={254} autoComplete="email" /></label><label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
+    {error && <div className="form-error" role="alert">{error}</div>}<Button className="auth-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'} <ArrowRight size={16} /></Button>
+  </form><div className="auth-switch">{mode === 'login' ? <>New to Betoch? <Link to="/register">Create an account</Link></> : <>Already have an account? <Link to="/login">Log in</Link></>}</div><Link className="auth-back" to="/">← Back to exploring</Link></section><div className="auth-aside"><span>BETOCH · ADDIS ABABA</span><blockquote>“A home is more than walls. It’s where your life gets to happen.”</blockquote><small>Find one that feels like yours.</small></div></main>;
+}
+
+export function ContactPage() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError('');
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    try { await api.post('/contact', values); setSent(true); }
+    catch (e) { setError(axiosMessage(e)); }
+    finally { setBusy(false); }
+  }
+  return <main className="contact-page"><header className="dash-header"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><Link className="text-link" to="/">Back to homes</Link></header><section className="contact-panel"><div className="eyebrow"><span className="eyebrow-line" /> WE’RE HERE TO HELP</div><h1>Let’s talk.</h1><p>Questions about a listing, your account, or how Betoch works? Send us a note and our team will review it.</p>{sent ? <div className="contact-success" role="status"><h2>Thanks for reaching out.</h2><p>Your message has been sent to the Betoch team.</p><Link className="text-link" to="/">Back to finding a home <ArrowRight size={16} /></Link></div> : <form className="auth-form contact-form" onSubmit={submit}><label>Your name<input name="name" autoComplete="name" minLength={2} maxLength={100} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Subject<input name="subject" minLength={4} maxLength={160} required /></label><label>Your message<textarea name="message" rows={6} minLength={20} maxLength={3000} required /></label><label className="contact-honeypot" aria-hidden="true">Website<input name="website" autoComplete="off" tabIndex={-1} /></label>{error && <div className="form-error" role="alert">{error}</div>}<Button className="auth-submit" disabled={busy}>{busy ? 'Sending…' : 'Send your message'} <ArrowRight size={16} /></Button></form>}</section></main>;
+}
+
+function axiosMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) return error.response?.data?.error || 'We could not reach Betoch. Check your connection and try again.';
+  return 'Something went wrong. Please try again.';
+}
+
+function ContactInbox({ contacts, onUpdate }: { contacts: Record<string, unknown>[]; onUpdate: (id: string, status: string) => void }) {
+  return <div className="dashboard-list"><h2>Contact messages</h2>{contacts.length === 0 ? <p className="dash-empty">No messages have come in.</p> : contacts.map((contact) => <article className="dash-row contact-row" key={String(contact._id)}><div><strong>{String(contact.subject)} · {String(contact.status)}</strong><span>{String(contact.name)} · {String(contact.email)} · {contact.createdAt ? new Date(String(contact.createdAt)).toLocaleString() : ''}</span><p className="contact-message-text">{String(contact.message)}</p></div>{contact.status !== 'RESOLVED' && <button className="row-action" onClick={() => onUpdate(String(contact._id), contact.status === 'NEW' ? 'REVIEWED' : 'RESOLVED')}>{contact.status === 'NEW' ? 'Mark reviewed' : 'Resolve'}</button>}</article>)}</div>;
+}
+
+function PropertyPage() {
+  const { id = '' } = useParams();
+  const [property, setProperty] = useState<Property | null>(null);
+  const [assessment, setAssessment] = useState<{ label: string; averageRent: number | null; disclaimer: string } | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  useEffect(() => { void api.get(`/properties/${id}`).then(({ data }) => { setProperty(data.property); setAssessment(data.priceAssessment); }).catch((e) => setError(axiosMessage(e))); }, [id]);
+  async function requestVisit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setMessage('');
+    const form = new FormData(event.currentTarget);
+    try { await api.post('/visits', { propertyId: id, preferredAt: new Date(String(form.get('preferredAt'))).toISOString(), message: String(form.get('message') || '') }, { headers: { Authorization: `Bearer ${localStorage.getItem('betoch-token')}` } }); setMessage('Your visit request has been sent. You can track it from your dashboard.'); }
+    catch (e) { setMessage(axiosMessage(e)); }
+  }
+  if (!property) return <main className="detail-wrap"><Link className="text-link" to="/">← Back to homes</Link><p>{error || 'Loading this home…'}</p></main>;
+  return <main className="detail-wrap"><Link className="text-link" to="/">← Back to homes</Link><div className="detail-grid"><div><div className="detail-photo" style={property.images?.[0] ? { backgroundImage: `url("${imageUrl(property.images[0])}")` } : undefined}>A home in Addis Ababa</div><div className="eyebrow"><span className="eyebrow-line" /> {typeof property.neighborhood === 'string' ? property.neighborhood : property.neighborhood.name}, Addis Ababa</div><h1>{property.title}</h1><p className="detail-description">{property.description}</p><div className="detail-facts"><span>{property.houseType}</span><span>{property.bedrooms} bedrooms</span><span>{property.status}</span></div></div><aside className="visit-card"><div className="property-price"><strong>{property.rent.toLocaleString()} <small>ETB</small></strong><span>/ month</span></div>{assessment && <div className="price-assessment"><strong>{assessment.label}</strong>{assessment.averageRent !== null && <span>Comparable average: {assessment.averageRent.toLocaleString()} ETB / month</span>}<small>{assessment.disclaimer}</small></div>}<h2>Come see it for yourself.</h2><form onSubmit={requestVisit} className="auth-form"><label>Preferred visit time<input name="preferredAt" type="datetime-local" required min={new Date(Date.now() + 3600000).toISOString().slice(0, 16)} /></label><label>Message to the landlord<textarea name="message" rows={3} maxLength={1000} placeholder="Tell them a little about your visit" /></label><button className="button button-clay auth-submit">Request a visit <ArrowRight size={16} /></button></form>{message && <p role="status" className="form-feedback">{message}</p>}<Link className="text-link" to="/login">Sign in as a tenant to request a visit</Link></aside></div></main>;
+}
+
+function Dashboard() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState<{ name: string; role: string; email?: string; phone?: string } | null>(null);
+  const [items, setItems] = useState<Record<string, unknown>[]>([]);
+  const [listings, setListings] = useState<Record<string, unknown>[]>([]);
+  const [listingStats, setListingStats] = useState<{ properties: Record<string, number>; visits: Record<string, number>; byProperty: Record<string, Record<string, number>> } | null>(null);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const token = localStorage.getItem('betoch-token');
+  useEffect(() => {
+    if (!token) { navigate('/login'); return; }
+    const headers = { Authorization: `Bearer ${token}` };
+    void api.get('/auth/me', { headers }).then(({ data }) => setUser(data.user)).catch(() => { localStorage.removeItem('betoch-token'); navigate('/login'); });
+  }, [token, navigate]);
+  useEffect(() => {
+    if (!token || !user) return;
+    const headers = { Authorization: `Bearer ${token}` };
+    const endpoint = user.role === 'TENANT' ? '/visits' : user.role === 'LANDLORD' ? '/visits' : '/admin/users';
+    void api.get(endpoint, { headers }).then(({ data }) => setItems(user.role === 'ADMIN' ? data.users : data.visits)).catch((e) => setError(axiosMessage(e)));
+    if (user.role === 'LANDLORD') void Promise.all([api.get('/properties/mine', { headers }), api.get('/properties/mine/stats', { headers })]).then(([propertyResult, statsResult]) => { setListings(propertyResult.data.properties); setListingStats(statsResult.data); }).catch((e) => setError(axiosMessage(e)));
+  }, [token, user, refresh]);
+  async function changeVisit(id: string, status: string) {
+    try { await api.patch(`/visits/${id}/status`, { status }, { headers: { Authorization: `Bearer ${token}` } }); setRefresh((v) => v + 1); } catch (e) { setError(axiosMessage(e)); }
+  }
+  async function setAvailability(id: string, status: string) {
+    try { await api.patch(`/properties/${id}`, { status }); setRefresh((v) => v + 1); } catch (e) { setError(axiosMessage(e)); }
+  }
+  async function archiveProperty(id: string) {
+    if (!window.confirm('Remove this listing from the public search? Visit history will be kept.')) return;
+    try { await api.delete(`/properties/${id}`); setRefresh((v) => v + 1); } catch (e) { setError(axiosMessage(e)); }
+  }
+  return <main className="dashboard-wrap"><header className="dash-header"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><button className="text-link" onClick={() => { localStorage.removeItem('betoch-token'); navigate('/'); }}>Log out</button></header><section className="dashboard-content"><div className="eyebrow"><span className="eyebrow-line" /> {user?.role || 'BETOCH'} DASHBOARD</div><h1>Welcome, {user?.name || 'back'}.</h1><p className="dash-lead">{user?.role === 'TENANT' ? 'Your home search and visit requests, all in one place.' : user?.role === 'LANDLORD' ? 'Manage your homes and hear from people looking to visit.' : 'Keep the Betoch community in good shape.'}</p>
+    {user?.role === 'LANDLORD' && <Link className="button button-dark" to="/dashboard/new-property">Add a property <ArrowRight size={16} /></Link>}
+    {user?.role === 'ADMIN' && <Link className="button button-dark" to="/dashboard/admin">Open admin tools <ArrowRight size={16} /></Link>}
+    {error && <div className="form-error">{error}</div>}{user?.role === 'LANDLORD' && <><div className="stats-grid landlord-stats">{Object.entries({ 'All listings': listingStats?.properties.total ?? 0, Available: listingStats?.properties.available ?? 0, Rented: listingStats?.properties.rented ?? 0, 'Pending visits': listingStats?.visits.pending ?? 0 }).map(([label, value]) => <div className="stat-card" key={label}><strong>{value}</strong><span>{label}</span></div>)}</div><div className="dashboard-list"><h2>Your properties</h2>{listings.length === 0 ? <p className="dash-empty">Your submitted homes will appear here after you list one.</p> : listings.map((item) => { const visitCounts = listingStats?.byProperty[String(item._id)] || {}; return <article className="dash-row" key={String(item._id)}><div><strong>{String(item.title)}</strong><span>{Number(item.rent).toLocaleString()} ETB / month · {String(item.status)} · {visitCounts.total || 0} visits · {visitCounts.pending || 0} pending</span></div><div className="row-actions"><Link className="row-action" to={`/dashboard/properties/${item._id}/edit`}>Edit</Link>{['AVAILABLE','RENTED'].includes(String(item.status)) && <button className="row-action" onClick={() => void setAvailability(String(item._id), item.status === 'AVAILABLE' ? 'RENTED' : 'AVAILABLE')}>{item.status === 'AVAILABLE' ? 'Mark rented' : 'Mark available'}</button>}{item.status !== 'ARCHIVED' && <button className="row-action" onClick={() => void archiveProperty(String(item._id))}>Remove</button>}</div></article>; })}</div></>}{user && <ProfileForm user={user} onUpdate={(updated) => setUser((current) => current ? { ...current, ...updated } : current)} />}<div className="dashboard-list"><h2>{user?.role === 'ADMIN' ? 'Community members' : 'Your visit requests'}</h2>{items.length === 0 ? <p className="dash-empty">Nothing here yet. Your activity will show up here when you’re ready.</p> : items.map((item, index) => { const id = String(item._id || index); const property = item.property as { title?: string; rent?: number } | undefined; const tenant = item.tenant as { name?: string } | undefined; return <article className="dash-row" key={id}><div><strong>{user?.role === 'ADMIN' ? String(item.name) : property?.title || 'Visit request'}</strong><span>{user?.role === 'ADMIN' ? String(item.email) : `${tenant?.name || ''} · ${String(item.status || '')} · ${item.preferredAt ? new Date(String(item.preferredAt)).toLocaleString() : ''}`}</span></div>{user?.role === 'LANDLORD' && item.status === 'PENDING' && <div className="row-actions"><button onClick={() => void changeVisit(id, 'APPROVED')}>Approve</button><button onClick={() => void changeVisit(id, 'REJECTED')}>Decline</button></div>}{user?.role === 'TENANT' && item.status === 'PENDING' && <div className="row-actions"><button onClick={() => void changeVisit(id, 'CANCELLED')}>Cancel request</button></div>}</article>; })}</div><Link className="text-link" to="/">Explore homes <ArrowRight size={16} /></Link></section></main>;
+}
+
+function PropertyForm() {
+  const navigate = useNavigate();
+  const { id } = useParams();
+  const [neighborhoods, setNeighborhoods] = useState<{ _id: string; name: string }[]>([]);
+  const [existing, setExisting] = useState<Record<string, unknown> | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [createdId, setCreatedId] = useState('');
+  useEffect(() => {
+    void api.get('/properties/neighborhoods').then(({ data }) => setNeighborhoods(data.neighborhoods));
+    if (id) void api.get('/properties/mine').then(({ data }) => setExisting(data.properties.find((property: Record<string, unknown>) => property._id === id) || null)).catch((e) => setLoadError(axiosMessage(e)));
+  }, [id]);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setBusy(true);
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const files = new FormData(event.currentTarget).getAll('images').filter((value): value is File => value instanceof File && value.size > 0);
+    try {
+      let propertyId = createdId;
+      if (!propertyId) {
+        const body = { title: values.title, description: values.description, rent: Number(values.rent), houseType: values.houseType, bedrooms: Number(values.bedrooms), bathrooms: Number(values.bathrooms), neighborhood: values.neighborhood, coordinates: [Number(values.longitude), Number(values.latitude)] };
+        const { data } = id ? await api.patch(`/properties/${id}`, body) : await api.post('/properties', body);
+        propertyId = data.property._id; setCreatedId(propertyId);
+      }
+      if (files.length) { const uploads = new FormData(); files.forEach((file) => uploads.append('images', file)); await api.post(`/properties/${propertyId}/images`, uploads); }
+      navigate('/dashboard');
+    } catch (e) { setError(`${createdId ? '' : 'Your listing was saved. '}${axiosMessage(e)}${!createdId ? ' You can choose the images again and submit to finish uploading.' : ''}`); } finally { setBusy(false); }
+  }
+  const neighborhood = existing?.neighborhood as { _id?: string } | string | undefined;
+  const currentNeighborhood = typeof neighborhood === 'string' ? neighborhood : neighborhood?._id || '';
+  const location = existing?.location as { coordinates?: number[] } | undefined;
+  const currentImages = (existing?.images as string[] | undefined) || [];
+  if (id && !existing) return <main className="form-page"><Link className="text-link" to="/dashboard">← Back to dashboard</Link><p>{loadError || 'Loading your listing…'}</p></main>;
+  return <main className="form-page"><Link className="text-link" to="/dashboard">← Back to dashboard</Link><section className="form-panel"><div className="eyebrow"><span className="eyebrow-line" /> LANDLORD TOOLS</div><h1>{id ? 'Update your home.' : 'Tell us about your home.'}</h1><p>New listings are reviewed by Betoch before they appear publicly.</p>{currentImages.length > 0 && <div className="managed-images"><h2>Current photos</h2>{currentImages.map((image) => <div key={image}><img src={imageUrl(image)} alt="Property listing" /><button type="button" onClick={async () => { const imageId = image.split('/').at(-1); if (id && imageId) { try { const { data } = await api.delete(`/properties/${id}/images/${imageId}`); setExisting((current) => current ? { ...current, images: data.images } : current); } catch (e) { setError(axiosMessage(e)); } } }}>Remove</button></div>)}</div>}<form className="auth-form listing-form" onSubmit={submit}><label>Listing title<input name="title" minLength={8} maxLength={140} required placeholder="A bright two bedroom near Bole" defaultValue={String(existing?.title || '')} /></label><label>About the home<textarea name="description" rows={5} minLength={20} maxLength={4000} required defaultValue={String(existing?.description || '')} /></label><div className="form-columns"><label>Monthly rent (ETB)<input name="rent" type="number" min="1" required defaultValue={String(existing?.rent || '')} /></label><label>Home type<select name="houseType" defaultValue={String(existing?.houseType || 'APARTMENT')}><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option><option value="OTHER">Other</option></select></label></div><div className="form-columns"><label>Bedrooms<input name="bedrooms" type="number" min="0" defaultValue={String(existing?.bedrooms ?? 1)} required /></label><label>Bathrooms<input name="bathrooms" type="number" min="1" defaultValue={String(existing?.bathrooms ?? 1)} required /></label></div><label>Neighborhood<select name="neighborhood" required defaultValue={currentNeighborhood}><option value="" disabled>Select a neighborhood</option>{neighborhoods.map((n) => <option key={n._id} value={n._id}>{n.name}</option>)}</select>{neighborhoods.length === 0 && <small>Neighborhoods are being set up. Please check back soon.</small>}</label><div className="form-columns"><label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={String(location?.coordinates?.[0] ?? '')} /></label><label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={String(location?.coordinates?.[1] ?? '')} /></label></div><label>Add photos <span className="optional-label">(up to 8 JPG, PNG, or WebP files · 5 MB each)</span><input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>{error && <div className="form-error">{error}</div>}<button className="button button-dark auth-submit" disabled={busy || !neighborhoods.length}>{busy ? 'Saving…' : id ? 'Save listing and upload photos' : 'Submit for review'} <ArrowRight size={16} /></button></form></section></main>;
+}
+
+function ProfileForm({ user, onUpdate }: { user: { name: string; phone?: string; email?: string }; onUpdate: (profile: { name: string; phone?: string }) => void }) {
+  const [message, setMessage] = useState('');
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setMessage('');
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    try { const { data } = await api.patch('/auth/me', { name: values.name, phone: values.phone }); onUpdate(data.user); setMessage('Your profile has been updated.'); }
+    catch (error) { setMessage(axiosMessage(error)); }
+  }
+  return <div className="dashboard-list"><h2>Your profile</h2><form className="profile-form" onSubmit={save}><label>Name<input name="name" defaultValue={user.name} minLength={2} maxLength={100} required /></label><label>Email<input value={user.email || ''} readOnly /></label><label>Phone<input name="phone" defaultValue={user.phone || ''} maxLength={30} /></label><button className="button button-dark">Save profile</button>{message && <span className="form-feedback" role="status">{message}</span>}</form></div>;
+}
+
+function AdminDashboard() {
+  const [stats, setStats] = useState<Record<string, number>>({});
+  const [users, setUsers] = useState<Record<string, unknown>[]>([]);
+  const [properties, setProperties] = useState<Record<string, unknown>[]>([]);
+  const [neighborhoods, setNeighborhoods] = useState<{ _id: string; name: string }[]>([]);
+  const [contacts, setContacts] = useState<Record<string, unknown>[]>([]);
+  const [setupMessage, setSetupMessage] = useState('');
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    void Promise.all([api.get('/admin/stats'), api.get('/admin/users'), api.get('/admin/properties'), api.get('/properties/neighborhoods'), api.get('/admin/contacts')]).then(([s, u, p, n, c]) => { setStats(s.data); setUsers(u.data.users); setProperties(p.data.properties); setNeighborhoods(n.data.neighborhoods); setContacts(c.data.contacts); }).catch((e) => setError(axiosMessage(e)));
+  }, [revision]);
+  async function moderate(id: string, status: string) {
+    try { await api.patch(`/admin/properties/${id}/moderation`, { status }); setRevision((n) => n + 1); } catch (e) { setError(axiosMessage(e)); }
+  }
+  async function activate(id: string, isActive: boolean) {
+    try { await api.patch(`/admin/users/${id}/status`, { isActive }); setRevision((n) => n + 1); } catch (e) { setError(axiosMessage(e)); }
+  }
+  async function updateContact(id: string, status: string) {
+    try { await api.patch(`/admin/contacts/${id}/status`, { status }); setRevision((n) => n + 1); } catch (e) { setError(axiosMessage(e)); }
+  }
+  async function createNeighborhood(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget; const values = Object.fromEntries(new FormData(form));
+    try { await api.post('/admin/neighborhoods', { name: values.name, city: values.city || 'Addis Ababa', ...(values.longitude && values.latitude ? { coordinates: [Number(values.longitude), Number(values.latitude)] } : {}) }); setSetupMessage('Neighborhood added. Landlords can now use it in property listings.'); form.reset(); setRevision((n) => n + 1); }
+    catch (e) { setSetupMessage(axiosMessage(e)); }
+  }
+  async function createLandmark(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget; const values = Object.fromEntries(new FormData(form));
+    try { await api.post('/admin/landmarks', { name: values.name, neighborhood: values.neighborhood, coordinates: [Number(values.longitude), Number(values.latitude)] }); setSetupMessage('Landmark added for distance filtering.'); form.reset(); setRevision((n) => n + 1); }
+    catch (e) { setSetupMessage(axiosMessage(e)); }
+  }
+  return <main className="dashboard-wrap"><header className="dash-header"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><Link className="text-link" to="/dashboard">Dashboard</Link></header><section className="dashboard-content"><div className="eyebrow"><span className="eyebrow-line" /> ADMINISTRATION</div><h1>Betoch at a glance.</h1>{error && <div className="form-error">{error}</div>}<div className="stats-grid">{Object.entries(stats).map(([label, value]) => <div className="stat-card" key={label}><strong>{value}</strong><span>{label.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</span></div>)}</div><div className="dashboard-list"><h2>Neighborhood setup</h2><form className="profile-form" onSubmit={createNeighborhood}><label>Name<input name="name" required minLength={2} maxLength={100} /></label><label>City<input name="city" defaultValue="Addis Ababa" /></label><label>Longitude <span className="optional-label">(optional)</span><input name="longitude" type="number" min="-180" max="180" step="any" /></label><label>Latitude <span className="optional-label">(optional)</span><input name="latitude" type="number" min="-90" max="90" step="any" /></label><button className="button button-dark">Add neighborhood</button>{setupMessage && <span className="form-feedback" role="status">{setupMessage}</span>}</form><h2>Landmarks for distance search</h2><form className="profile-form" onSubmit={createLandmark}><label>Landmark name<input name="name" required minLength={2} maxLength={120} /></label><label>Neighborhood<select name="neighborhood" required defaultValue=""><option value="" disabled>Select a neighborhood</option>{neighborhoods.map((n) => <option key={n._id} value={n._id}>{n.name}</option>)}</select></label><label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" required /></label><label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" required /></label><button className="button button-dark" disabled={!neighborhoods.length}>Add landmark</button>{setupMessage && <span className="form-feedback" role="status">{setupMessage}</span>}</form></div><div className="dashboard-list"><h2>Listings to review</h2>{properties.length === 0 ? <p className="dash-empty">No listings are waiting for review.</p> : properties.map((p) => <article className="dash-row" key={String(p._id)}><div><strong>{String(p.title)}</strong><span>{String((p.landlord as { email?: string })?.email || '')} · {String(p.status)}</span></div><div className="row-actions"><button onClick={() => void moderate(String(p._id), 'AVAILABLE')}>Approve</button><button onClick={() => void moderate(String(p._id), 'REJECTED')}>Reject</button></div></article>)}</div><ContactInbox contacts={contacts} onUpdate={updateContact} /><div className="dashboard-list"><h2>Accounts</h2>{users.map((user) => <article className="dash-row" key={String(user._id)}><div><strong>{String(user.name)} · {String(user.role)}</strong><span>{String(user.email)} · {user.isActive ? 'Active' : 'Inactive'}</span></div><button className="row-action" onClick={() => void activate(String(user._id), !user.isActive)}>{user.isActive ? 'Deactivate' : 'Activate'}</button></article>)}</div></section></main>;
+}
