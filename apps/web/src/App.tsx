@@ -29,11 +29,13 @@ function Home() {
   const [maxDistanceKm, setMaxDistanceKm] = useState('');
   const [landmarks, setLandmarks] = useState<{ _id: string; name: string }[]>([]);
   const [sort, setSort] = useState('newest');
+  const activeFilterCount = [maxRent, houseType, bedrooms, landmark, maxDistanceKm, sort !== 'newest' ? sort : ''].filter(Boolean).length;
 
-  async function loadListings(search = '', page = 1) {
+  async function loadListings(search = '', page = 1, filterOverrides: Partial<{ maxRent: string; houseType: string; bedrooms: string; landmark: string; maxDistanceKm: string; sort: string }> = {}) {
     setState('loading');
     try {
-      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number>; pagination?: { page: number; pages: number; total: number } }>('/properties', { params: { page, limit: 12, neighborhood: search || undefined, maxRent: maxRent || undefined, houseType: houseType || undefined, bedrooms: bedrooms || undefined, landmark: landmark || undefined, maxDistanceKm: maxDistanceKm || undefined, sort } });
+      const filters = { maxRent, houseType, bedrooms, landmark, maxDistanceKm, sort, ...filterOverrides };
+      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number>; pagination?: { page: number; pages: number; total: number } }>('/properties', { params: { page, limit: 12, neighborhood: search || undefined, maxRent: filters.maxRent || undefined, houseType: filters.houseType || undefined, bedrooms: filters.bedrooms || undefined, landmark: filters.landmark || undefined, maxDistanceKm: filters.maxDistanceKm || undefined, sort: filters.sort } });
       setProperties(data.properties ?? []);
       setAssessments(data.priceAssessments ?? {});
       setDistances(data.distancesKm ?? {});
@@ -46,8 +48,14 @@ function Home() {
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
+    setFiltersOpen(false);
     void loadListings(query.trim(), 1);
     document.getElementById('homes')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function clearSearch() {
+    setQuery(''); setMaxRent(''); setHouseType(''); setBedrooms(''); setLandmark(''); setMaxDistanceKm(''); setSort('newest'); setFiltersOpen(false);
+    void loadListings('', 1, { maxRent: '', houseType: '', bedrooms: '', landmark: '', maxDistanceKm: '', sort: 'newest' });
   }
 
   return <div className="site-shell">
@@ -64,17 +72,17 @@ function Home() {
       <section className="hero">
         <div className="hero-copy">
           <div className="eyebrow"><span className="eyebrow-line" /> A better way to find home</div>
-          <h1>Somewhere<br />you <em>belong.</em></h1>
-          <p className="hero-description">Find a place that feels right. Explore homes across Addis Ababa, with the details you need to make a confident move.</p>
+          <h1>Find a home<br />in <em>Addis.</em></h1>
+          <p className="hero-description">Explore real homes across Addis Ababa, compare monthly rents, and connect directly with local landlords.</p>
           <form className="search-box" onSubmit={submitSearch}>
-            <div className="search-input-wrap"><MapPinIcon /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Which neighborhood?" aria-label="Search neighborhood" /></div>
+            <label className="search-input-wrap"><MapPinIcon /><span className="sr-only">Search by neighborhood</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try Bole or Kazanchis" aria-label="Search neighborhood" /></label>
             <button className="button button-clay search-button" type="submit"><Search size={17} /><span>Find a home</span></button>
-            <button className="filter-button" type="button" aria-label="More filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={18} /></button>
-            {filtersOpen && <div className="search-filters"><label>Max monthly rent <input type="number" min="0" placeholder="Any budget" value={maxRent} onChange={(e) => setMaxRent(e.target.value)} /></label><label>Home type<select value={houseType} onChange={(e) => setHouseType(e.target.value)}><option value="">Any type</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option></select></label><label>Bedrooms<select value={bedrooms} onChange={(e) => setBedrooms(e.target.value)}><option value="">Any</option>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}{n === 5 ? '+' : ''}</option>)}</select></label><label>Near a landmark<select value={landmark} onChange={(e) => setLandmark(e.target.value)}><option value="">Any location</option>{landmarks.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label><label>Within (km)<input type="number" min="0.1" step="0.1" placeholder="Any distance" value={maxDistanceKm} onChange={(e) => setMaxDistanceKm(e.target.value)} /></label><label>Sort by<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label><button className="button button-dark" type="submit">Apply filters</button></div>}
+            <button className="filter-button" type="button" aria-label={filtersOpen ? 'Close filters' : 'Open filters'} aria-expanded={filtersOpen} aria-controls="search-filters-panel" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={18} />{activeFilterCount > 0 && <span className="filter-count">{activeFilterCount}</span>}</button>
+            {filtersOpen && <div className="search-filters" id="search-filters-panel" role="group" aria-label="Property search filters"><div className="filter-panel-heading"><div><strong>Refine your search</strong><span>Homes shown are currently available.</span></div><button className="filter-clear" type="button" onClick={clearSearch}>Clear all</button></div><label>Maximum monthly rent <input type="number" min="1" placeholder="Any budget" value={maxRent} onChange={(e) => setMaxRent(e.target.value)} /></label><label>Property type<select value={houseType} onChange={(e) => setHouseType(e.target.value)}><option value="">Any type</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option><option value="OTHER">Other</option></select></label><label>Bedrooms<select value={bedrooms} onChange={(e) => setBedrooms(e.target.value)}><option value="">Any bedrooms</option>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}{n === 5 ? '+' : ''}</option>)}</select></label><label>Near a landmark<select value={landmark} onChange={(e) => setLandmark(e.target.value)}><option value="">Any landmark</option>{landmarks.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label><label>Maximum distance (km)<input type="number" min="0.1" max="100" step="0.1" placeholder="Any distance" value={maxDistanceKm} onChange={(e) => setMaxDistanceKm(e.target.value)} /></label><label>Sort homes<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price_asc">Rent: low to high</option><option value="price_desc">Rent: high to low</option></select></label><button className="button button-dark filter-apply" type="submit">Show matching homes <ArrowRight size={16} /></button></div>}
           </form>
           <div className="hero-note"><ShieldCheck size={16} /> Listings from local landlords. No surprises.</div>
         </div>
-        <div className="hero-art" aria-label="Illustration of a home in Addis Ababa">
+        <div className="hero-art" role="img" aria-label="Illustration of an Addis Ababa home">
           <div className="sun-disc" /><div className="art-plant plant-one">♧</div><div className="art-plant plant-two">♧</div>
           <div className="art-building building-back"><div className="window-grid"><i /><i /><i /><i /></div></div>
           <div className="art-building building-front"><div className="roof" /><div className="front-window"><i /><i /></div><div className="front-door" /><div className="balcony" /></div>
@@ -89,7 +97,7 @@ function Home() {
       </section>
 
       <section className="listings-section" id="homes">
-        <div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> A good place to start</div><h2>Homes worth<br className="desktop-break" /> coming home to.</h2></div><a href="#homes" className="text-link">Explore all homes <ArrowRight size={17} /></a></div>
+        <div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> FIND YOUR PLACE</div><h2>Homes across<br className="desktop-break" /> Addis Ababa.</h2>{state === 'ready' && <p className="results-count">{pagination.total} {pagination.total === 1 ? 'home' : 'homes'} to explore <span>·</span> Available now</p>}</div>{(query || activeFilterCount > 0) && <button type="button" onClick={clearSearch} className="text-link clear-search">Clear search <X size={16} /></button>}</div>
         {state === 'loading' && <div className="listing-message"><span className="spinner" /> Finding available homes…</div>}
         {state === 'error' && <div className="listing-message listing-error"><p>We couldn’t load homes right now.</p><button className="text-link" onClick={() => void loadListings(query)}>Try again <ArrowRight size={16} /></button></div>}
         {state === 'ready' && properties.length === 0 && <div className="listing-message empty-state"><div className="empty-icon"><Heart size={20} /></div><h3>Your next home is on its way.</h3><p>There aren’t any available listings just yet. Check back soon, or tell a landlord you know about Betoch.</p><Link to="/register" className="text-link">I have a home to list <ArrowRight size={16} /></Link></div>}
