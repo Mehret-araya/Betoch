@@ -15,11 +15,11 @@
 
 - API TypeScript production build — passed.
 - Frontend TypeScript/Vite production build — passed (Vite production bundle generated).
-- Backend tests — 21 passed, 0 failed, including OpenAPI routes, contact validation/honeypot, landlord-stat aggregation formatting and ObjectId matching, auth guards, API validation, price/geo utilities, and visit rules.
+- Backend tests — 22 passed, 0 failed, including OpenAPI routes, contact validation/honeypot, Mongo URI scheme validation, landlord-stat aggregation formatting and ObjectId matching, auth guards, API validation, price/geo utilities, and visit rules.
 - Browser workflow checks — passed for mobile/desktop overflow, mobile navigation, contact submission, landlord registration/statistics rendering, and admin contact status workflow.
 - axe-core browser checks — passed on home, contact, and registration pages for WCAG 2.1 A/AA.
 - `npm audit` — 0 vulnerabilities across 368 reported dependencies (150 production, 219 development, 79 optional).
-- Live MongoDB integration — not verified. The workspace does not have a reachable MongoDB service or credentials. Mongo persistence, GridFS reads/writes, index creation against a live database, and authenticated database-backed end-to-end workflows remain unverified.
+- Live MongoDB Atlas connection and startup index initialization — verified locally on 2026-12-07. The API connected, initialized Mongoose models/indexes, listened on port 4000, and returned a successful health response. Data-changing persistence workflows and GridFS reads/writes have not yet been exercised end to end.
 
 Browser tests use API route fixtures for frontend checks. Backend tests exercise pure logic and request validation/auth guards without claiming a MongoDB connection. Browser checks need a local Chrome or Microsoft Edge installation.
 
@@ -31,8 +31,8 @@ See the root README for free Atlas setup, environment variables, local run comma
 
 ## Remaining release work
 
-1. Configure an Atlas/local MongoDB database and run real persistence, auth/ownership, visit-conflict/index, contact-inbox, and GridFS integration checks.
+1. Run real persistence, auth/ownership, visit-conflict, contact-inbox, and GridFS integration checks against the configured Atlas database.
 2. Review operational concerns before production: contact retention/spam handling, backups, logging/monitoring, rate-limit behavior across multiple API instances, and upload storage/quotas.
 3. Configure production environment values and verify Render/Vercel origins, CORS, database access, image delivery, and role workflows. No production deployment has been performed.
 
-The initial workspace did not expose a writable `.git` directory; no remote configuration or push has been performed.
+The API explicitly loads `apps/api/.env` relative to the server module so workspace startup does not depend on the shell's working directory. `.env` values are ignored by Git and remain untracked.
