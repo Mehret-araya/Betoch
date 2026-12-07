@@ -21,10 +21,22 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/api/properties**', (route) => route.fulfill({ json: { properties: [], priceAssessments: {}, distancesKm: {} } }));
+  await page.route('**/api/properties**', (route) => {
+    const currentPage = Number(new URL(route.request().url()).searchParams.get('page') || 1);
+    const property = currentPage === 1
+      ? { _id: 'home-1', title: 'A bright home near Bole', rent: 24000, houseType: 'APARTMENT', bedrooms: 2, neighborhood: { name: 'Bole', city: 'Addis Ababa' }, images: [], status: 'AVAILABLE' }
+      : { _id: 'home-2', title: 'A quiet home near Kazanchis', rent: 28000, houseType: 'HOUSE', bedrooms: 3, neighborhood: { name: 'Kazanchis', city: 'Addis Ababa' }, images: [], status: 'AVAILABLE' };
+    return route.fulfill({ json: { properties: [property], priceAssessments: {}, distancesKm: {}, pagination: { page: currentPage, pages: 2, total: 13, limit: 12 } } });
+  });
   await page.route('**/api/properties/landmarks', (route) => route.fulfill({ json: { landmarks: [] } }));
   await page.goto(origin);
   await page.getByRole('heading', { level: 1, name: /Somewhere/ }).waitFor();
+  await page.getByRole('heading', { name: 'A bright home near Bole' }).waitFor();
+  await page.getByRole('navigation', { name: 'Property search pages' }).getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: 'A quiet home near Kazanchis' }).waitFor();
+  await page.getByText('Page 2 of 2 · 13 homes').waitFor();
+  await page.getByRole('navigation', { name: 'Property search pages' }).getByRole('button', { name: 'Previous' }).click();
+  await page.getByRole('heading', { name: 'A bright home near Bole' }).waitFor();
   const homeWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   assert.ok(homeWidth.scroll <= homeWidth.client, `Home horizontally overflows on mobile: ${JSON.stringify(homeWidth)}`);
   await page.getByRole('button', { name: 'Open menu' }).click();
@@ -38,6 +50,13 @@ try {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const homeA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
   assert.deepEqual(homeA11y, [], `Home accessibility violations:\n${homeA11y.join('\n')}`);
+
+  await page.route('**/api/properties/home-1', (route) => route.fulfill({ json: { property: { _id: 'home-1', title: 'A bright home near Bole', description: 'A comfortable two bedroom apartment near local shops and transit.', rent: 24000, houseType: 'APARTMENT', bedrooms: 2, bathrooms: 1, neighborhood: { name: 'Bole', city: 'Addis Ababa' }, images: [], status: 'AVAILABLE' }, priceAssessment: { label: 'NOT ENOUGH DATA', averageRent: null, disclaimer: 'Estimate based on platform listings.' } } }));
+  await page.goto(`${origin}/properties/home-1`);
+  await page.getByRole('heading', { name: 'A bright home near Bole' }).waitFor();
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  const detailA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
+  assert.deepEqual(detailA11y, [], `Property detail accessibility violations:\n${detailA11y.join('\n')}`);
 
   await page.route('**/api/contact', (route) => route.fulfill({ status: 201, json: { message: 'Thanks for reaching out. The Betoch team will review your note.' } }));
   await page.goto(`${origin}/contact`);
@@ -76,9 +95,16 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('betoch-token')), 'browser-test-token');
   await page.getByText('All listings').waitFor();
   await page.getByText(/2 visits · 2 pending/).waitFor();
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  const dashboardA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
+  assert.deepEqual(dashboardA11y, [], `Landlord dashboard accessibility violations:\n${dashboardA11y.join('\n')}`);
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.waitForURL(`${origin}/`);
+  assert.equal(await page.evaluate(() => localStorage.getItem('betoch-token')), null, 'logout removes the session token');
 
   await page.addInitScript(() => localStorage.setItem('betoch-token', 'admin-browser-token'));
   await page.route('**/api/admin/stats', (route) => route.fulfill({ json: { users: 2, properties: 1, visits: 1, pendingProperties: 0, contactMessages: 1 } }));
+  await page.route('**/api/admin/reports', (route) => route.fulfill({ json: { propertiesByStatus: [{ _id: 'AVAILABLE', count: 1 }], visitsByStatus: [], usersByRole: [{ _id: { role: 'TENANT', active: true }, count: 2 }], contactsByStatus: [] } }));
   await page.route('**/api/admin/users', (route) => route.fulfill({ json: { users: [] } }));
   await page.route('**/api/admin/properties', (route) => route.fulfill({ json: { properties: [] } }));
   await page.route('**/api/properties/neighborhoods', (route) => route.fulfill({ json: { neighborhoods: [] } }));
@@ -86,13 +112,18 @@ try {
   let contactStatus;
   await page.route('**/api/admin/contacts/contact-1/status', async (route) => { contactStatus = route.request().postDataJSON().status; await route.fulfill({ json: { contact: { status: contactStatus } } }); });
   await page.goto(`${origin}/dashboard/admin`);
+  await page.getByRole('heading', { name: 'Platform reports' }).waitFor();
+  await page.getByText('Listings by status').waitFor();
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  const adminA11y = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((node) => `${node.target.join(', ')} ${node.failureSummary || ''}`).join(' | ')}`));
+  assert.deepEqual(adminA11y, [], `Admin dashboard accessibility violations:\n${adminA11y.join('\n')}`);
   await page.getByText('Question about a listing · NEW').waitFor();
   await page.getByRole('button', { name: 'Mark reviewed' }).click();
   await page.waitForResponse((response) => response.url().includes('/api/admin/contacts/contact-1/status'));
   assert.equal(contactStatus, 'REVIEWED');
 
   assert.deepEqual(errors, [], `Browser console errors: ${errors.join('; ')}`);
-  console.info('Browser checks passed: home mobile/desktop overflow, contact/register mobile overflow, mobile nav, home/contact/register axe WCAG 2.1 A/AA, contact submission, and landlord registration/statistics.');
+  console.info('Browser checks passed: responsive navigation and search pagination, logout, contact workflow, landlord statistics, admin reports/contact workflow, and axe WCAG 2.1 A/AA checks on home, property detail, contact, registration, and both dashboards.');
 } finally {
   await browser?.close();
   await server.close();
