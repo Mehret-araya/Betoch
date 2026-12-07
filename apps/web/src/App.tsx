@@ -311,21 +311,97 @@ function AdminReports({ reports }: { reports: Record<string, Array<Record<string
   return <div className="dashboard-list"><h2>Platform reports</h2><div className="report-grid">{sections.map((section) => <section className="report-section" key={section.title}><h3>{section.title}</h3>{section.rows.length ? section.rows.map((row, index) => <div className="report-row" key={`${section.title}-${index}`}><span>{section.label(row)}</span><strong>{Number(row.count ?? 0)}</strong></div>) : <p className="dash-empty">No records yet.</p>}</section>)}</div></div>;
 }
 
+function localMinVisitDateTime(): string {
+  const date = new Date(Date.now() + 3600000);
+  const offsetMinutes = date.getTimezoneOffset();
+  return new Date(date.getTime() - offsetMinutes * 60000).toISOString().slice(0, 16);
+}
+
 function PropertyPage() {
   const { id = '' } = useParams();
   const [property, setProperty] = useState<Property | null>(null);
   const [assessment, setAssessment] = useState<{ label: string; averageRent: number | null; disclaimer: string } | null>(null);
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
+  const [activePhoto, setActivePhoto] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  useEffect(() => { void api.get(`/properties/${id}`).then(({ data }) => { setProperty(data.property); setAssessment(data.priceAssessment); }).catch((e) => setError(axiosMessage(e))); }, [id]);
+  const [visitBusy, setVisitBusy] = useState(false);
+
+  useEffect(() => {
+    setProperty(null);
+    setError('');
+    setActivePhoto(0);
+    void api.get(`/properties/${id}`).then(({ data }) => { setProperty(data.property); setAssessment(data.priceAssessment); }).catch((e) => setError(axiosMessage(e)));
+  }, [id]);
+
+  useEffect(() => {
+    const token = localStorage.getItem('betoch-token');
+    if (!token) { setViewerRole(null); return; }
+    void api.get('/auth/me').then(({ data }) => setViewerRole(data.user?.role ?? null)).catch(() => setViewerRole(null));
+  }, []);
+
   async function requestVisit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setMessage('');
-    const form = new FormData(event.currentTarget);
-    try { await api.post('/visits', { propertyId: id, preferredAt: new Date(String(form.get('preferredAt'))).toISOString(), message: String(form.get('message') || '') }, { headers: { Authorization: `Bearer ${localStorage.getItem('betoch-token')}` } }); setMessage('Your visit request has been sent. You can track it from your dashboard.'); }
-    catch (e) { setMessage(axiosMessage(e)); }
+    event.preventDefault(); setMessage(''); setVisitBusy(true);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    try {
+      await api.post('/visits', { propertyId: id, preferredAt: new Date(String(form.get('preferredAt'))).toISOString(), message: String(form.get('message') || '') });
+      formElement.reset();
+      setMessage('Your visit request has been sent. You can track it from your dashboard.');
+    } catch (e) { setMessage(axiosMessage(e)); }
+    finally { setVisitBusy(false); }
   }
-  if (!property) return <main className="detail-wrap"><Link className="text-link" to="/">← Back to homes</Link><p>{error || 'Loading this home…'}</p></main>;
-  return <main className="detail-wrap"><Link className="text-link" to="/">← Back to homes</Link><div className="detail-grid"><div><div className="detail-photo" style={property.images?.[0] ? { backgroundImage: `url("${imageUrl(property.images[0])}")` } : undefined}>A home in Addis Ababa</div><div className="eyebrow"><span className="eyebrow-line" /> {typeof property.neighborhood === 'string' ? property.neighborhood : property.neighborhood.name}, Addis Ababa</div><h1>{property.title}</h1><p className="detail-description">{property.description}</p><div className="detail-facts"><span>{property.houseType}</span><span>{property.bedrooms} bedrooms</span><span>{property.status}</span></div></div><aside className="visit-card"><div className="property-price"><strong>{property.rent.toLocaleString()} <small>ETB</small></strong><span>/ month</span></div>{assessment && <div className="price-assessment"><strong>{assessment.label}</strong>{assessment.averageRent !== null && <span>Comparable average: {assessment.averageRent.toLocaleString()} ETB / month</span>}<small>{assessment.disclaimer}</small></div>}<h2>Come see it for yourself.</h2><form onSubmit={requestVisit} className="auth-form"><label>Preferred visit time<input name="preferredAt" type="datetime-local" required min={new Date(Date.now() + 3600000).toISOString().slice(0, 16)} /></label><label>Message to the landlord<textarea name="message" rows={3} maxLength={1000} placeholder="Tell them a little about your visit" /></label><button className="button button-clay auth-submit">Request a visit <ArrowRight size={16} /></button></form>{message && <p role="status" className="form-feedback">{message}</p>}<Link className="text-link" to="/login">Sign in as a tenant to request a visit</Link></aside></div></main>;
+
+  const images = property?.images ?? [];
+  const selectedPhoto = images[activePhoto] ?? images[0];
+
+  return <div className="detail-shell">
+    <header className="dash-header">
+      <Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link>
+      <Link className="text-link" to="/">← Back to homes</Link>
+    </header>
+    <main className="detail-wrap">
+      {!property && !error && <div className="listing-message"><span className="spinner" /> Loading this home…</div>}
+      {!property && error && <div className="listing-message listing-error" role="alert"><p>{error}</p><Link className="text-link" to="/">Back to available homes <ArrowRight size={16} /></Link></div>}
+      {property && <div className="detail-grid">
+        <div>
+          <div className="detail-photo">
+            {selectedPhoto
+              ? <img className="detail-photo-img" src={imageUrl(selectedPhoto)} alt={`${property.title} — photo ${activePhoto + 1} of ${images.length}`} />
+              : <div className="image-placeholder detail-placeholder" role="img" aria-label="No property photo available"><span className="placeholder-mark" aria-hidden="true">b.</span><span>Photo coming soon</span></div>}
+          </div>
+          {images.length > 1 && <div className="detail-thumbs" aria-label="Property photos">{images.map((img, idx) => <button key={img} type="button" className={idx === activePhoto ? 'detail-thumb active' : 'detail-thumb'} onClick={() => setActivePhoto(idx)} aria-label={`View photo ${idx + 1} of ${images.length}`} aria-current={idx === activePhoto ? 'true' : undefined}><img src={imageUrl(img)} alt="" /></button>)}</div>}
+          <div className="eyebrow"><span className="eyebrow-line" /> {neighborhoodName(property.neighborhood)}, Addis Ababa</div>
+          <h1>{property.title}</h1>
+          <p className="detail-description">{property.description}</p>
+          <div className="detail-facts">
+            <span>{formatHouseType(property.houseType)}</span>
+            <span><BedDouble size={14} aria-hidden="true" /> {property.bedrooms === 0 ? 'Studio' : `${property.bedrooms} ${property.bedrooms === 1 ? 'bedroom' : 'bedrooms'}`}</span>
+            {property.bathrooms !== undefined && <span><Bath size={14} aria-hidden="true" /> {property.bathrooms} {property.bathrooms === 1 ? 'bathroom' : 'bathrooms'}</span>}
+            <StatusBadge status={property.status} />
+          </div>
+          {property.landmarks && property.landmarks.length > 0 && <div className="detail-landmarks">
+            <h2>Nearby landmarks</h2>
+            <ul>{property.landmarks.map((entry, idx) => <li key={idx}><MapPin size={14} aria-hidden="true" /> <span>{typeof entry.landmark === 'string' ? entry.landmark : entry.landmark.name}</span><strong>{entry.distanceKm} km</strong></li>)}</ul>
+          </div>}
+        </div>
+        <aside className="visit-card">
+          <div className="property-price"><strong>{property.rent.toLocaleString()} <small>ETB</small></strong><span>/ month</span></div>
+          {assessment && <div className="price-assessment"><strong>{formatPriceLabel(assessment.label)}</strong>{assessment.averageRent !== null && <span>Comparable average: {assessment.averageRent.toLocaleString()} ETB / month</span>}<small>{assessment.disclaimer}</small></div>}
+          <h2>Come see it for yourself.</h2>
+          <form onSubmit={requestVisit} className="auth-form">
+            <label>Preferred visit time<input name="preferredAt" type="datetime-local" required min={localMinVisitDateTime()} /></label>
+            <label>Message to the landlord<textarea name="message" rows={3} maxLength={1000} placeholder="Tell them a little about your visit" /></label>
+            <button className="button button-clay auth-submit" disabled={visitBusy}>{visitBusy ? 'Sending request…' : 'Request a visit'} <ArrowRight size={16} /></button>
+          </form>
+          {message && <p role="status" className="form-feedback">{message}</p>}
+          {!viewerRole && <Link className="text-link" to="/login">Sign in as a tenant to request a visit</Link>}
+          {viewerRole === 'TENANT' && <Link className="text-link" to="/dashboard">View your visit requests</Link>}
+          {(viewerRole === 'LANDLORD' || viewerRole === 'ADMIN') && <Link className="text-link" to="/dashboard">Switch to a tenant account to request a visit</Link>}
+        </aside>
+      </div>}
+    </main>
+  </div>;
 }
 
 function Dashboard() {
