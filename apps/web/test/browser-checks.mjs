@@ -20,9 +20,12 @@ try {
   browser = await chromium.launch({ headless: true, executablePath });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
+  let lastListingUrl;
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/properties**', (route) => {
-    const currentPage = Number(new URL(route.request().url()).searchParams.get('page') || 1);
+    const requestUrl = new URL(route.request().url());
+    if (requestUrl.pathname === '/api/properties') lastListingUrl = requestUrl;
+    const currentPage = Number(requestUrl.searchParams.get('page') || 1);
     const property = currentPage === 1
       ? { _id: 'home-1', title: 'A bright home near Bole', rent: 24000, houseType: 'APARTMENT', bedrooms: 2, neighborhood: { name: 'Bole', city: 'Addis Ababa' }, images: [], status: 'AVAILABLE' }
       : { _id: 'home-2', title: 'A quiet home near Kazanchis', rent: 28000, houseType: 'HOUSE', bedrooms: 3, neighborhood: { name: 'Kazanchis', city: 'Addis Ababa' }, images: [], status: 'AVAILABLE' };
@@ -30,13 +33,32 @@ try {
   });
   await page.route('**/api/properties/landmarks', (route) => route.fulfill({ json: { landmarks: [] } }));
   await page.goto(origin);
-  await page.getByRole('heading', { level: 1, name: /Somewhere/ }).waitFor();
+  await page.getByRole('heading', { level: 1, name: /Find a home/ }).waitFor();
   await page.getByRole('heading', { name: 'A bright home near Bole' }).waitFor();
   await page.getByRole('navigation', { name: 'Property search pages' }).getByRole('button', { name: 'Next' }).click();
   await page.getByRole('heading', { name: 'A quiet home near Kazanchis' }).waitFor();
   await page.getByText('Page 2 of 2 · 13 homes').waitFor();
   await page.getByRole('navigation', { name: 'Property search pages' }).getByRole('button', { name: 'Previous' }).click();
   await page.getByRole('heading', { name: 'A bright home near Bole' }).waitFor();
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  await page.getByRole('group', { name: 'Property search filters' }).waitFor();
+  await page.getByLabel('Maximum monthly rent').fill('30000');
+  await page.getByLabel('Property type').selectOption('APARTMENT');
+  const filteredListings = page.waitForResponse((response) => {
+    const requestUrl = new URL(response.url());
+    return requestUrl.pathname === '/api/properties' && requestUrl.searchParams.get('maxRent') === '30000';
+  });
+  await page.getByRole('button', { name: /Show matching homes/ }).click();
+  await filteredListings;
+  assert.equal(lastListingUrl.searchParams.get('maxRent'), '30000');
+  assert.equal(lastListingUrl.searchParams.get('houseType'), 'APARTMENT');
+  const clearedListings = page.waitForResponse((response) => {
+    const requestUrl = new URL(response.url());
+    return requestUrl.pathname === '/api/properties' && !requestUrl.searchParams.has('maxRent');
+  });
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await clearedListings;
+  assert.equal(lastListingUrl.searchParams.has('maxRent'), false, 'clear search removes applied filters');
   const homeWidth = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   assert.ok(homeWidth.scroll <= homeWidth.client, `Home horizontally overflows on mobile: ${JSON.stringify(homeWidth)}`);
   await page.getByRole('button', { name: 'Open menu' }).click();
