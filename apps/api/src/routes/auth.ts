@@ -11,7 +11,7 @@ const credentials = z.object({ email: z.string().email().max(254), password: z.s
 const signup = credentials.extend({ name: z.string().trim().min(2).max(100), phone: z.string().trim().max(30).optional(), role: z.enum(['TENANT', 'LANDLORD']).default('TENANT') });
 
 function session(user: { _id: { toString(): string }; name: string; email: string; role: 'TENANT' | 'LANDLORD' | 'ADMIN' }) {
-  const token = jwt.sign({ role: user.role }, process.env.JWT_SECRET!, { subject: user._id.toString(), expiresIn: (process.env.JWT_EXPIRES_IN || '1d') as SignOptions['expiresIn'] });
+  const token = jwt.sign({ role: user.role }, process.env.JWT_SECRET!, { algorithm: 'HS256', subject: user._id.toString(), expiresIn: (process.env.JWT_EXPIRES_IN || '1d') as SignOptions['expiresIn'] });
   return { token, user: { id: user._id, name: user.name, email: user.email, role: user.role } };
 }
 
