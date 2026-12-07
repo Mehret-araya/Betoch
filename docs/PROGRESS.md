@@ -13,16 +13,14 @@
 
 ## Verification for this stage
 
-- API TypeScript production build — passed.
-- Frontend TypeScript/Vite production build — passed (Vite production bundle generated).
-- Backend tests — 25 passed, 0 failed, including OpenAPI routes, redacted server-error logging, admin report authorization, contact validation/honeypot, Mongo URI scheme validation, landlord-stat aggregation formatting and ObjectId matching, API validation, price/geo utilities, and visit rules.
-- Atlas-backed API integration workflow — passed for registration/login, duplicate email, role guards, profile updates, admin moderation/account status/reports, persisted search and pagination, price context from four database listings, visit approval/conflict/rented transitions, contact inbox persistence, and GridFS upload/read/delete. Temporary fixtures were removed after the test.
-- Browser workflow checks — passed for mobile/desktop overflow, mobile navigation, search pagination, logout, contact submission, landlord registration/statistics, and admin reports/contact status workflow.
-- axe-core browser checks — passed on home, property detail, contact, registration, landlord dashboard, and admin dashboard for WCAG 2.1 A/AA.
-- `npm audit` — 0 vulnerabilities across 368 reported dependencies (150 production, 219 development, 79 optional).
+- Current workspace verification: API TypeScript and frontend TypeScript/Vite production builds passed. `npm.cmd test` passed: 25 backend tests and the Playwright browser workflow, including the checked axe-core WCAG 2.1 A/AA pages. Browser API calls are fixtures/mocks; this is not a live API integration test.
+- The current Atlas integration run was attempted with the configured `betoch` database but could not resolve the Atlas SRV record (`querySrv ETIMEOUT`). It failed before inserting test data. Atlas integration therefore remains unverified from this workspace session; the earlier successful run below is a prior recorded result and was not reproduced here.
+- The current `npm audit --omit=dev` request could not reach `registry.npmjs.org`, so it did not produce a current vulnerability report. A prior audit result of 0 vulnerabilities across 368 reported dependencies is retained as historical verification, not a fresh result.
+- Prior recorded Atlas-backed API integration workflow passed for registration/login, duplicate email, role guards, profile updates, admin moderation/account status/reports, persisted search and pagination, price context from four database listings, visit approval/conflict/rented transitions, contact inbox persistence, and GridFS upload/read/delete. The record states temporary fixtures were removed after the test.
+- Prior recorded responsive/browser checks and axe-core WCAG 2.1 A/AA checks passed. The current browser run exercises fixture-backed navigation/search, logout, contact submission, landlord statistics, admin reports/contact status, and accessibility checks on home, property detail, contact, registration, and both dashboards.
 - Production configuration review — Render uses the API workspace build/start commands and dynamic `PORT`; Vercel uses the workspace build, `apps/web/dist`, and an SPA rewrite. `VITE_API_URL` is build-time configuration and must point to the Render API in Vercel.
 - Deployment instructions — [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) documents Atlas permissions/network access, Render and Vercel environment setup, admin bootstrap, verification, backup recommendations, and troubleshooting.
-- Live MongoDB Atlas connection, model/index initialization, database-ready health reporting, and data-backed workflows — verified locally on 2026-12-07. The API connected, initialized Mongoose models/indexes, returned HTTP 200 with database readiness, listened on port 4000, and completed the integration workflow.
+- A previous verification record dated 2026-12-07 reports a live MongoDB Atlas connection, model/index initialization, database-ready health reporting, and data-backed workflows. The current environment could not reproduce it because Atlas SRV DNS resolution timed out.
 
 The integration test is an explicit opt-in command because it writes uniquely named temporary records to the configured database and removes only those records after completion. Regular backend tests remain database-independent. Browser checks use API fixtures and require local Chrome or Microsoft Edge.
 
