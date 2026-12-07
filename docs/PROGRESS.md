@@ -15,12 +15,14 @@
 
 - API TypeScript production build — passed.
 - Frontend TypeScript/Vite production build — passed (Vite production bundle generated).
-- Backend tests ? 24 passed, 0 failed, including OpenAPI routes, admin report authorization, contact validation/honeypot, Mongo URI scheme validation, landlord-stat aggregation formatting and ObjectId matching, API validation, price/geo utilities, and visit rules.
-- Atlas-backed API integration workflow ? passed for registration/login, duplicate email, role guards, profile updates, admin moderation/account status/reports, persisted search and pagination, price context from four database listings, visit approval/conflict/rented transitions, contact inbox persistence, and GridFS upload/read/delete. Temporary fixtures were removed after the test.
-- Browser workflow checks ? passed for mobile/desktop overflow, mobile navigation, search pagination, logout, contact submission, landlord registration/statistics, and admin reports/contact status workflow.
+- Backend tests — 25 passed, 0 failed, including OpenAPI routes, redacted server-error logging, admin report authorization, contact validation/honeypot, Mongo URI scheme validation, landlord-stat aggregation formatting and ObjectId matching, API validation, price/geo utilities, and visit rules.
+- Atlas-backed API integration workflow — passed for registration/login, duplicate email, role guards, profile updates, admin moderation/account status/reports, persisted search and pagination, price context from four database listings, visit approval/conflict/rented transitions, contact inbox persistence, and GridFS upload/read/delete. Temporary fixtures were removed after the test.
+- Browser workflow checks — passed for mobile/desktop overflow, mobile navigation, search pagination, logout, contact submission, landlord registration/statistics, and admin reports/contact status workflow.
 - axe-core browser checks — passed on home, property detail, contact, registration, landlord dashboard, and admin dashboard for WCAG 2.1 A/AA.
 - `npm audit` — 0 vulnerabilities across 368 reported dependencies (150 production, 219 development, 79 optional).
-- Live MongoDB Atlas connection, model/index initialization, database-ready health reporting, and data-backed workflows ? verified locally on 2026-12-07. The API connected, initialized Mongoose models/indexes, returned HTTP 200 with database readiness, listened on port 4000, and completed the integration workflow.
+- Production configuration review — Render uses the API workspace build/start commands and dynamic `PORT`; Vercel uses the workspace build, `apps/web/dist`, and an SPA rewrite. `VITE_API_URL` is build-time configuration and must point to the Render API in Vercel.
+- Deployment instructions — [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) documents Atlas permissions/network access, Render and Vercel environment setup, admin bootstrap, verification, backup recommendations, and troubleshooting.
+- Live MongoDB Atlas connection, model/index initialization, database-ready health reporting, and data-backed workflows — verified locally on 2026-12-07. The API connected, initialized Mongoose models/indexes, returned HTTP 200 with database readiness, listened on port 4000, and completed the integration workflow.
 
 The integration test is an explicit opt-in command because it writes uniquely named temporary records to the configured database and removes only those records after completion. Regular backend tests remain database-independent. Browser checks use API fixtures and require local Chrome or Microsoft Edge.
 
@@ -32,7 +34,7 @@ See the root README for free Atlas setup, environment variables, local run comma
 
 ## Remaining release work
 
-1. Review operational concerns before production: contact retention/spam handling, backups, logging/monitoring, rate-limit behavior across multiple API instances, and upload storage/quotas.
+1. Review operational concerns before production: contact retention/spam handling, backup restore drills, monitoring, shared rate-limit behavior across multiple API instances, upload storage/quotas, and the browser token-storage/CSP threat model. 5xx API logs now omit raw driver error details.
 2. Configure production environment values and verify Render/Vercel origins, CORS, database access, image delivery, and role workflows. No production deployment has been performed.
 3. Complete production live tests and the remaining acceptance checks after production origins and credentials are configured.
 
