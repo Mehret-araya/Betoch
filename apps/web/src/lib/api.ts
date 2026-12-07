@@ -33,26 +33,17 @@ export function formatHouseType(value: string): string {
 
 export function formatStatus(value: string): string {
   const labels: Record<string, string> = {
-    AVAILABLE: 'Available now',
-    RENTED: 'Rented',
-    PENDING: 'Pending',
-    APPROVED: 'Approved',
-    REJECTED: 'Declined',
-    CANCELLED: 'Cancelled',
-    ARCHIVED: 'Archived',
-    NEW: 'New',
-    REVIEWED: 'Reviewed',
-    RESOLVED: 'Resolved',
+    AVAILABLE: 'Available now', RENTED: 'Rented', PENDING: 'Pending', APPROVED: 'Approved',
+    REJECTED: 'Declined', CANCELLED: 'Cancelled', ARCHIVED: 'Archived', NEW: 'New',
+    REVIEWED: 'Reviewed', RESOLVED: 'Resolved',
   };
   return labels[value] || value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
 
 export function formatPriceLabel(value: string): string {
   const labels: Record<string, string> = {
-    'BELOW MARKET': 'Below market',
-    'FAIR PRICE': 'Fair price',
-    'ABOVE AVERAGE': 'Above average',
-    'NOT ENOUGH DATA': 'Not enough data',
+    'BELOW MARKET': 'Below market', 'FAIR PRICE': 'Fair price',
+    'ABOVE AVERAGE': 'Above average', 'NOT ENOUGH DATA': 'Not enough data',
   };
   return labels[value] || value;
 }
