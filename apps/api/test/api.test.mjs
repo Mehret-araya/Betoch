@@ -11,10 +11,10 @@ before(async () => {
 });
 after(async () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
 
-test('health endpoint returns the service status', async () => {
+test('health endpoint reports database readiness instead of API process-only status', async () => {
   const response = await fetch(`${origin}/api/health`);
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', service: 'betoch-api' });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { status: 'degraded', service: 'betoch-api', database: 'disconnected' });
 });
 
 test('OpenAPI endpoint documents contact and landlord statistics workflows', async () => {
@@ -24,6 +24,10 @@ test('OpenAPI endpoint documents contact and landlord statistics workflows', asy
   assert.equal(document.openapi, '3.0.3');
   assert.equal(document.paths['/api/contact'].post.summary, 'Send a contact message');
   assert.equal(document.paths['/api/properties/mine/stats'].get.summary, 'Get landlord property and visit statistics');
+  assert.equal(document.paths['/api/properties'].get.summary, 'Search available homes');
+  assert.deepEqual(document.paths['/api/properties'].post.security, [{ bearerAuth: [] }]);
+  assert.equal(document.paths['/api/properties/{id}'].get.parameters[0].name, 'id');
+  assert.ok(document.paths['/api/visits'].post.requestBody);
 });
 
 test('unknown routes return a safe JSON 404', async () => {
@@ -44,6 +48,12 @@ test('listing creation is protected by authentication and role middleware', asyn
   assert.deepEqual(await response.json(), { error: 'Sign in to continue' });
 });
 
+test('invalid JWTs are rejected before protected handlers run', async () => {
+  const response = await fetch(`${origin}/api/auth/me`, { headers: { Authorization: 'Bearer invalid.token.value' } });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: 'Your session is invalid or expired' });
+});
+
 test('landlord statistics are protected by authentication', async () => {
   const response = await fetch(`${origin}/api/properties/mine/stats`);
   assert.equal(response.status, 401);
@@ -52,6 +62,11 @@ test('landlord statistics are protected by authentication', async () => {
 
 test('admin contact inbox is protected by authentication', async () => {
   const response = await fetch(`${origin}/api/admin/contacts`);
+  assert.equal(response.status, 401);
+});
+
+test('admin reports are protected by authentication', async () => {
+  const response = await fetch(`${origin}/api/admin/reports`);
   assert.equal(response.status, 401);
 });
 
