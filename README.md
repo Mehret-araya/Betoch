@@ -17,7 +17,7 @@ Betoch is an Addis Ababa house rental and property finder. It connects tenants a
 ## Local setup
 
 1. Install dependencies from the repository root: `npm ci`.
-2. Copy `apps/api/.env.example` to `apps/api/.env` and configure `MONGODB_URI` and a random `JWT_SECRET` of at least 32 characters.
+2. Copy `apps/api/.env.example` to `apps/api/.env` and configure `MONGODB_URI` and a random `JWT_SECRET` of at least 32 characters. The API loads this workspace-specific file relative to its server module, independent of the terminal's working directory. The recognized database key is `MONGODB_URI` (`MONGO_URI` is not read).
 3. Copy `apps/web/.env.example` to `apps/web/.env`. Leave `VITE_API_URL` blank for local use; Vite proxies `/api` to `http://localhost:4000`.
 4. Start the API in one terminal: `npm run dev:api`.
 5. Start the frontend in another terminal: `npm run dev:web`.
