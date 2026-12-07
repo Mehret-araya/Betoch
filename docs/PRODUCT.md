@@ -4,14 +4,14 @@
 
 - **Tenant:** find available homes, compare asking rents, save listings (later phase), request visits, manage profile, and track visit status.
 - **Landlord:** create and manage only their own listings, set availability, review tenant visit requests, and see listing activity.
-- **Admin:** activate/deactivate accounts, moderate listings, and view platform-level statistics and reports.
+- **Admin:** activate/deactivate accounts, moderate listings, and view platform-level statistics and reports grouped by listing, visit, account, and contact status.
 
 ## Core workflows
 
-1. A visitor searches available properties by neighborhood, rent, house type, bedrooms, landmark distance, and sort order.
+1. A visitor searches available properties by neighborhood, rent, house type, bedrooms, landmark distance, sort order, and paginated results.
 2. A tenant registers, views listing details and estimated market context, and requests a visit with a preferred time/message.
 3. The property owner approves or rejects the request. Duplicate pending requests and overlapping approved visits for a property are rejected server-side.
-4. A landlord creates, edits, marks rented, or reopens a property. Only its owner or an admin can change it.
+4. A landlord creates, edits, marks rented, or reopens a property. Only its owner or an admin can change it. Marking a property rented rejects its outstanding pending visit requests.
 5. Landlords see aggregate listing and visit counts, including visit activity per listing.
 6. Visitors send a contact message; administrators review and resolve it from the admin inbox.
 7. An administrator moderates listings and user account status.
