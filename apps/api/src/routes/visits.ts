@@ -18,6 +18,15 @@ visitsRouter.post('/', allowRoles('TENANT'), asyncHandler(async (req, res) => {
   if (!property) throw new HttpError(404, 'This home is no longer available');
   const preferredAt = new Date(input.preferredAt);
   const visit = await VisitRequest.create({ property: property._id, tenant: req.auth!.userId, landlord: property.landlord, preferredAt, visitDay: addisCalendarDay(preferredAt), message: input.message });
+  // Close the race where a landlord marks the listing rented after the initial read.
+  const stillAvailable = await Property.exists({ _id: property._id, status: 'AVAILABLE' });
+  if (!stillAvailable) {
+    await VisitRequest.updateOne(
+      { _id: visit._id, status: 'PENDING' },
+      { $set: { status: 'REJECTED', responseNote: 'The property is no longer available.' } },
+    );
+    throw new HttpError(409, 'This home is no longer available for visits');
+  }
   res.status(201).json({ visit });
 }));
 
