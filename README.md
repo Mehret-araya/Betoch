@@ -8,6 +8,7 @@ Betoch is an Addis Ababa house rental and property finder. It connects tenants a
 - `apps/api` — Express REST API and Mongoose models.
 - `docs/PRODUCT.md` — product scope and workflows.
 - `docs/PROGRESS.md` — implemented features, verification, and remaining release work.
+- `docs/DEPLOYMENT.md` — Render, Vercel, Atlas, environment setup, verification, and production operations guide.
 
 ## Requirements
 
@@ -63,4 +64,4 @@ Database-independent tests use API fixtures. The explicit integration suite conn
 
 ## Deployment
 
-`render.yaml` defines the API service and health check. `vercel.json` configures the Vite SPA. Before launch, configure Atlas networking and database user, `MONGODB_URI`, `JWT_SECRET`, `CLIENT_ORIGIN` (the exact production web origin), and `VITE_API_URL` (the API origin ending in `/api`) in the hosting providers. Configure `PORT` only if the host requires it. Bootstrap the admin after the production database is configured. Verify CORS, database connectivity, image upload/read, account workflows, and production builds using the real deployment environment. No deployment has been performed.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the step-by-step Render, Vercel, and Atlas instructions, exact production environment variables, first-admin bootstrap, acceptance checks, backup guidance, and troubleshooting. `render.yaml` and `vercel.json` provide the repository-root deployment settings. No production deployment has been performed.
