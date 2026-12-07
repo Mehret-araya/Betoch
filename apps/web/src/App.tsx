@@ -413,11 +413,13 @@ function Dashboard() {
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const token = localStorage.getItem('betoch-token');
+
   useEffect(() => {
     if (!token) { navigate('/login'); return; }
     const headers = { Authorization: `Bearer ${token}` };
     void api.get('/auth/me', { headers }).then(({ data }) => setUser(data.user)).catch(() => { localStorage.removeItem('betoch-token'); navigate('/login'); });
   }, [token, navigate]);
+
   useEffect(() => {
     if (!token || !user) return;
     const headers = { Authorization: `Bearer ${token}` };
@@ -425,6 +427,7 @@ function Dashboard() {
     void api.get(endpoint, { headers }).then(({ data }) => setItems(user.role === 'ADMIN' ? data.users : data.visits)).catch((e) => setError(axiosMessage(e)));
     if (user.role === 'LANDLORD') void Promise.all([api.get('/properties/mine', { headers }), api.get('/properties/mine/stats', { headers })]).then(([propertyResult, statsResult]) => { setListings(propertyResult.data.properties); setListingStats(statsResult.data); }).catch((e) => setError(axiosMessage(e)));
   }, [token, user, refresh]);
+
   async function changeVisit(id: string, status: string) {
     try { await api.patch(`/visits/${id}/status`, { status }, { headers: { Authorization: `Bearer ${token}` } }); setRefresh((v) => v + 1); } catch (e) { setError(axiosMessage(e)); }
   }
@@ -435,10 +438,75 @@ function Dashboard() {
     if (!window.confirm('Remove this listing from the public search? Visit history will be kept.')) return;
     try { await api.delete(`/properties/${id}`); setRefresh((v) => v + 1); } catch (e) { setError(axiosMessage(e)); }
   }
-  return <main className="dashboard-wrap"><header className="dash-header"><Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link><button className="text-link" onClick={() => { localStorage.removeItem('betoch-token'); navigate('/'); }}>Log out</button></header><section className="dashboard-content"><div className="eyebrow"><span className="eyebrow-line" /> {user?.role || 'BETOCH'} DASHBOARD</div><h1>Welcome, {user?.name || 'back'}.</h1><p className="dash-lead">{user?.role === 'TENANT' ? 'Your home search and visit requests, all in one place.' : user?.role === 'LANDLORD' ? 'Manage your homes and hear from people looking to visit.' : 'Keep the Betoch community in good shape.'}</p>
-    {user?.role === 'LANDLORD' && <Link className="button button-dark" to="/dashboard/new-property">Add a property <ArrowRight size={16} /></Link>}
-    {user?.role === 'ADMIN' && <Link className="button button-dark" to="/dashboard/admin">Open admin tools <ArrowRight size={16} /></Link>}
-    {error && <div className="form-error">{error}</div>}{user?.role === 'LANDLORD' && <><div className="stats-grid landlord-stats">{Object.entries({ 'All listings': listingStats?.properties.total ?? 0, Available: listingStats?.properties.available ?? 0, Rented: listingStats?.properties.rented ?? 0, 'Pending visits': listingStats?.visits.pending ?? 0 }).map(([label, value]) => <div className="stat-card" key={label}><strong>{value}</strong><span>{label}</span></div>)}</div><div className="dashboard-list"><h2>Your properties</h2>{listings.length === 0 ? <p className="dash-empty">Your submitted homes will appear here after you list one.</p> : listings.map((item) => { const visitCounts = listingStats?.byProperty[String(item._id)] || {}; return <article className="dash-row" key={String(item._id)}><div><strong>{String(item.title)}</strong><span>{Number(item.rent).toLocaleString()} ETB / month · {String(item.status)} · {visitCounts.total || 0} visits · {visitCounts.pending || 0} pending</span></div><div className="row-actions"><Link className="row-action" to={`/dashboard/properties/${item._id}/edit`}>Edit</Link>{['AVAILABLE','RENTED'].includes(String(item.status)) && <button className="row-action" onClick={() => void setAvailability(String(item._id), item.status === 'AVAILABLE' ? 'RENTED' : 'AVAILABLE')}>{item.status === 'AVAILABLE' ? 'Mark rented' : 'Mark available'}</button>}{item.status !== 'ARCHIVED' && <button className="row-action" onClick={() => void archiveProperty(String(item._id))}>Remove</button>}</div></article>; })}</div></>}{user && <ProfileForm user={user} onUpdate={(updated) => setUser((current) => current ? { ...current, ...updated } : current)} />}<div className="dashboard-list"><h2>{user?.role === 'ADMIN' ? 'Community members' : 'Your visit requests'}</h2>{items.length === 0 ? <p className="dash-empty">Nothing here yet. Your activity will show up here when you’re ready.</p> : items.map((item, index) => { const id = String(item._id || index); const property = item.property as { title?: string; rent?: number } | undefined; const tenant = item.tenant as { name?: string } | undefined; return <article className="dash-row" key={id}><div><strong>{user?.role === 'ADMIN' ? String(item.name) : property?.title || 'Visit request'}</strong><span>{user?.role === 'ADMIN' ? String(item.email) : `${tenant?.name || ''} · ${String(item.status || '')} · ${item.preferredAt ? new Date(String(item.preferredAt)).toLocaleString() : ''}`}</span></div>{user?.role === 'LANDLORD' && item.status === 'PENDING' && <div className="row-actions"><button onClick={() => void changeVisit(id, 'APPROVED')}>Approve</button><button onClick={() => void changeVisit(id, 'REJECTED')}>Decline</button></div>}{user?.role === 'TENANT' && item.status === 'PENDING' && <div className="row-actions"><button onClick={() => void changeVisit(id, 'CANCELLED')}>Cancel request</button></div>}</article>; })}</div><Link className="text-link" to="/">Explore homes <ArrowRight size={16} /></Link></section></main>;
+
+  return <main className="dashboard-wrap">
+    <header className="dash-header">
+      <Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link>
+      <div className="dash-header-actions">
+        <Link className="text-link" to="/">Browse homes</Link>
+        <button type="button" className="text-link" onClick={() => { localStorage.removeItem('betoch-token'); navigate('/'); }}>Log out</button>
+      </div>
+    </header>
+    {!user
+      ? <section className="dashboard-content"><div className="listing-message"><span className="spinner" /> Loading your dashboard…</div></section>
+      : <section className="dashboard-content">
+        <div className="eyebrow"><span className="eyebrow-line" /> {user.role} DASHBOARD</div>
+        <h1>Welcome, {user.name}.</h1>
+        <p className="dash-lead">{user.role === 'TENANT' ? 'Your home search and visit requests, all in one place.' : user.role === 'LANDLORD' ? 'Manage your homes and hear from people looking to visit.' : 'Keep the Betoch community in good shape.'}</p>
+        {user.role === 'LANDLORD' && <Link className="button button-dark" to="/dashboard/new-property">Add a property <ArrowRight size={16} /></Link>}
+        {user.role === 'ADMIN' && <Link className="button button-dark" to="/dashboard/admin">Open admin tools <ArrowRight size={16} /></Link>}
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {user.role === 'LANDLORD' && <>
+          <div className="stats-grid landlord-stats">{Object.entries({ 'All listings': listingStats?.properties.total ?? 0, Available: listingStats?.properties.available ?? 0, Rented: listingStats?.properties.rented ?? 0, 'Pending visits': listingStats?.visits.pending ?? 0 }).map(([label, value]) => <div className="stat-card" key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
+          <div className="dashboard-list">
+            <h2>Your properties</h2>
+            {listings.length === 0 ? <p className="dash-empty">Your submitted homes will appear here after you list one.</p> : listings.map((item) => {
+              const visitCounts = listingStats?.byProperty[String(item._id)] || {};
+              const status = String(item.status);
+              return <article className="dash-row" key={String(item._id)}>
+                <div>
+                  <div className="row-title-line"><strong>{String(item.title)}</strong><StatusBadge status={status} /></div>
+                  <span>{Number(item.rent).toLocaleString()} ETB / month · {visitCounts.total || 0} visits · {visitCounts.pending || 0} pending</span>
+                  {Boolean(item.moderationNote) && <p className="dash-note">Note: {String(item.moderationNote)}</p>}
+                </div>
+                <div className="row-actions">
+                  <Link className="row-action" to={`/dashboard/properties/${item._id}/edit`}>Edit</Link>
+                  {['AVAILABLE', 'RENTED'].includes(status) && <button type="button" className="row-action" onClick={() => void setAvailability(String(item._id), status === 'AVAILABLE' ? 'RENTED' : 'AVAILABLE')}>{status === 'AVAILABLE' ? 'Mark rented' : 'Mark available'}</button>}
+                  {status !== 'ARCHIVED' && <button type="button" className="row-action" onClick={() => void archiveProperty(String(item._id))}>Remove</button>}
+                </div>
+              </article>;
+            })}
+          </div>
+        </>}
+        <ProfileForm user={user} onUpdate={(updated) => setUser((current) => current ? { ...current, ...updated } : current)} />
+        <div className="dashboard-list">
+          <h2>{user.role === 'ADMIN' ? 'Community members' : 'Your visit requests'}</h2>
+          {items.length === 0 ? <p className="dash-empty">Nothing here yet. Your activity will show up here when you’re ready.</p> : items.map((item, index) => {
+            const id = String(item._id || index);
+            const property = item.property as { _id?: string; title?: string; rent?: number } | undefined;
+            const tenant = item.tenant as { name?: string; email?: string; phone?: string } | undefined;
+            const status = String(item.status || '');
+            return <article className="dash-row" key={id}>
+              <div>
+                <div className="row-title-line">
+                  <strong>{user.role === 'ADMIN' ? String(item.name) : property?.title || 'Visit request'}</strong>
+                  {user.role !== 'ADMIN' && status && <StatusBadge status={status} />}
+                </div>
+                <span>{user.role === 'ADMIN'
+                  ? `${String(item.email)} · ${String(item.role || '')}`
+                  : `${tenant?.name || ''}${property?.rent ? ` · ${Number(property.rent).toLocaleString()} ETB/mo` : ''} · ${status} · ${item.preferredAt ? new Date(String(item.preferredAt)).toLocaleString() : ''}`}</span>
+                {user.role === 'LANDLORD' && (tenant?.email || tenant?.phone) && <span className="dash-submeta">{[tenant?.email, tenant?.phone].filter(Boolean).join(' · ')}</span>}
+                {Boolean(item.message) && <p className="dash-note">“{String(item.message)}”</p>}
+                {Boolean(item.responseNote) && <p className="dash-note">Update: {String(item.responseNote)}</p>}
+              </div>
+              {user.role === 'LANDLORD' && item.status === 'PENDING' && <div className="row-actions"><button type="button" onClick={() => void changeVisit(id, 'APPROVED')}>Approve</button><button type="button" onClick={() => void changeVisit(id, 'REJECTED')}>Decline</button></div>}
+              {user.role === 'TENANT' && item.status === 'PENDING' && <div className="row-actions"><button type="button" onClick={() => void changeVisit(id, 'CANCELLED')}>Cancel request</button></div>}
+            </article>;
+          })}
+        </div>
+        <Link className="text-link" to="/">Explore homes <ArrowRight size={16} /></Link>
+      </section>}
+  </main>;
 }
 
 function PropertyForm() {
