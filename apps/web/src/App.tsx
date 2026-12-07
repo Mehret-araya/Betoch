@@ -9,8 +9,38 @@ import { Button } from './components/ui/button';
 type LoadState = 'loading' | 'ready' | 'error';
 
 export default function App() {
-  return <Routes><Route path="/" element={<Home />} /><Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/contact" element={<ContactPage />} /><Route path="/properties/:id" element={<PropertyPage />} /><Route path="/dashboard" element={<Dashboard />} /><Route path="/dashboard/new-property" element={<PropertyForm />} /><Route path="/dashboard/properties/:id/edit" element={<PropertyForm />} /><Route path="/dashboard/admin" element={<AdminDashboard />} /><Route path="*" element={<main className="listing-message"><div><h2>We couldn’t find that page.</h2><Link className="text-link" to="/">Back to Betoch <ArrowRight size={16} /></Link></div></main>} />
+  return <Routes>
+    <Route path="/" element={<Home />} />
+    <Route path="/login" element={<AuthPage mode="login" />} />
+    <Route path="/register" element={<AuthPage mode="register" />} />
+    <Route path="/contact" element={<ContactPage />} />
+    <Route path="/properties/:id" element={<PropertyPage />} />
+    <Route path="/dashboard" element={<Dashboard />} />
+    <Route path="/dashboard/new-property" element={<PropertyForm />} />
+    <Route path="/dashboard/properties/:id/edit" element={<PropertyForm />} />
+    <Route path="/dashboard/admin" element={<AdminDashboard />} />
+    <Route path="*" element={<NotFoundPage />} />
   </Routes>;
+}
+
+function NotFoundPage() {
+  return <div className="dashboard-wrap">
+    <header className="dash-header">
+      <Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link>
+      <Link className="text-link" to="/">Back to homes</Link>
+    </header>
+    <main className="dashboard-content">
+      <div className="empty-state">
+        <div className="empty-icon"><MapPin size={22} /></div>
+        <div className="empty-copy">
+          <span className="eyebrow">404 · PAGE NOT FOUND</span>
+          <h1>We couldn’t find that page.</h1>
+          <p>The page may have moved or the listing link may no longer be available.</p>
+          <Link className="button button-dark" to="/">Back to Betoch <ArrowRight size={16} /></Link>
+        </div>
+      </div>
+    </main>
+  </div>;
 }
 
 function Home() {
@@ -223,6 +253,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [role, setRole] = useState<'TENANT' | 'LANDLORD'>('TENANT');
+
+  useEffect(() => { setError(''); }, [mode]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setBusy(true);
     const form = new FormData(event.currentTarget);
@@ -260,8 +293,12 @@ function axiosMessage(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+function StatusBadge({ status }: { status: string }) {
+  return <span className={`status-badge status-${statusTone(status)}`}>{formatStatus(status)}</span>;
+}
+
 function ContactInbox({ contacts, onUpdate }: { contacts: Record<string, unknown>[]; onUpdate: (id: string, status: string) => void }) {
-  return <div className="dashboard-list"><h2>Contact messages</h2>{contacts.length === 0 ? <p className="dash-empty">No messages have come in.</p> : contacts.map((contact) => <article className="dash-row contact-row" key={String(contact._id)}><div><strong>{String(contact.subject)} · {String(contact.status)}</strong><span>{String(contact.name)} · {String(contact.email)} · {contact.createdAt ? new Date(String(contact.createdAt)).toLocaleString() : ''}</span><p className="contact-message-text">{String(contact.message)}</p></div>{contact.status !== 'RESOLVED' && <button className="row-action" onClick={() => onUpdate(String(contact._id), contact.status === 'NEW' ? 'REVIEWED' : 'RESOLVED')}>{contact.status === 'NEW' ? 'Mark reviewed' : 'Resolve'}</button>}</article>)}</div>;
+  return <div className="dashboard-list"><h2>Contact messages</h2>{contacts.length === 0 ? <p className="dash-empty">No messages have come in.</p> : contacts.map((contact) => <article className="dash-row contact-row" key={String(contact._id)}><div><div className="row-title-line"><strong>{String(contact.subject)} · {String(contact.status)}</strong><StatusBadge status={String(contact.status)} /></div><span>{String(contact.name)} · {String(contact.email)} · {contact.createdAt ? new Date(String(contact.createdAt)).toLocaleString() : ''}</span><p className="contact-message-text">{String(contact.message)}</p></div>{contact.status !== 'RESOLVED' && <button type="button" className="row-action" onClick={() => onUpdate(String(contact._id), contact.status === 'NEW' ? 'REVIEWED' : 'RESOLVED')}>{contact.status === 'NEW' ? 'Mark reviewed' : 'Resolve'}</button>}</article>)}</div>;
 }
 
 function AdminReports({ reports }: { reports: Record<string, Array<Record<string, unknown>>> | null }) {
