@@ -100,6 +100,6 @@ OpenAPI JSON:    https://<render-service-host>/api/openapi.json
 - Choose a tested backup and restore schedule and a retention policy for contact messages.
 - Add centralized monitoring and alerting that redact credentials and personal data.
 - The current API rate limits are in-memory per instance; use a shared store before scaling the API horizontally.
-- Set upload quotas and monitor database/GridFS growth. A listing can have at most 12 images total; each upload request accepts up to eight files, each limited to 5 MiB, for at most 40 MiB of file data per request plus multipart framing. Multer buffers these files in memory.
+- Set upload quotas and monitor database/GridFS growth. A listing can have at most 12 images total; each upload request accepts up to eight files, each limited to 5 MiB, for a maximum aggregate file payload of 40 MiB per request, excluding multipart framing. Multer buffers the files in memory.
 - Review the authentication storage model (JWT in browser local storage), CSP policy, and account recovery/password-reset requirements for the intended threat model. Helmet sets CSP headers on API responses, with `unsafe-inline` directives; the Vercel frontend currently has no CSP headers configured in `vercel.json`.
 - Complete live browser and API acceptance checks against the production domains. No Render/Vercel deployment or production-domain test has been run by this guide's author.
