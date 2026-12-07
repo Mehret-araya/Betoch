@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
-import { ArrowDown, ArrowRight, Check, ChevronDown, Heart, MapPin, Menu, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
-import { api, imageUrl, type Property } from './lib/api';
+import { ArrowDown, ArrowRight, Bath, BedDouble, Check, ChevronDown, Heart, MapPin, Menu, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { api, formatHouseType, formatPriceLabel, formatStatus, imageUrl, neighborhoodName, statusTone, type Property } from './lib/api';
 import { PropertyCard } from './components/PropertyCard';
 import { Button } from './components/ui/button';
 
@@ -29,22 +29,65 @@ function Home() {
   const [maxDistanceKm, setMaxDistanceKm] = useState('');
   const [landmarks, setLandmarks] = useState<{ _id: string; name: string }[]>([]);
   const [sort, setSort] = useState('newest');
-  const activeFilterCount = [maxRent, houseType, bedrooms, landmark, maxDistanceKm, sort !== 'newest' ? sort : ''].filter(Boolean).length;
+  const [loadError, setLoadError] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState({ query: '', maxRent: '', houseType: '', bedrooms: '', landmark: '', maxDistanceKm: '', sort: 'newest' });
+  const searchBoxRef = useRef<HTMLFormElement>(null);
+  const hasSession = Boolean(localStorage.getItem('betoch-token'));
+  const effectiveDistance = landmark ? maxDistanceKm : '';
+  const activeFilterCount = [maxRent, houseType, bedrooms, landmark, effectiveDistance, sort !== 'newest' ? sort : ''].filter(Boolean).length;
+  const hasAnySearch = Boolean(query.trim() || activeFilterCount > 0 || appliedFilters.query || appliedFilters.maxRent || appliedFilters.houseType || appliedFilters.bedrooms || appliedFilters.landmark || appliedFilters.sort !== 'newest');
 
   async function loadListings(search = '', page = 1, filterOverrides: Partial<{ maxRent: string; houseType: string; bedrooms: string; landmark: string; maxDistanceKm: string; sort: string }> = {}) {
     setState('loading');
+    setLoadError('');
     try {
       const filters = { maxRent, houseType, bedrooms, landmark, maxDistanceKm, sort, ...filterOverrides };
-      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number>; pagination?: { page: number; pages: number; total: number } }>('/properties', { params: { page, limit: 12, neighborhood: search || undefined, maxRent: filters.maxRent || undefined, houseType: filters.houseType || undefined, bedrooms: filters.bedrooms || undefined, landmark: filters.landmark || undefined, maxDistanceKm: filters.maxDistanceKm || undefined, sort: filters.sort } });
+      const distanceParam = filters.landmark && filters.maxDistanceKm ? filters.maxDistanceKm : undefined;
+      setAppliedFilters({ query: search, maxRent: filters.maxRent, houseType: filters.houseType, bedrooms: filters.bedrooms, landmark: filters.landmark, maxDistanceKm: distanceParam || '', sort: filters.sort });
+      const { data } = await api.get<{ properties: Property[]; priceAssessments: Record<string, { label: string }>; distancesKm: Record<string, number>; pagination?: { page: number; pages: number; total: number } }>('/properties', {
+        params: {
+          page,
+          limit: 12,
+          neighborhood: search || undefined,
+          maxRent: filters.maxRent || undefined,
+          houseType: filters.houseType || undefined,
+          bedrooms: filters.bedrooms || undefined,
+          landmark: filters.landmark || undefined,
+          maxDistanceKm: distanceParam,
+          sort: filters.sort,
+        },
+      });
       setProperties(data.properties ?? []);
       setAssessments(data.priceAssessments ?? {});
       setDistances(data.distancesKm ?? {});
       setPagination(data.pagination ?? { page, pages: 0, total: data.properties?.length ?? 0 });
       setState('ready');
-    } catch { setState('error'); }
+    } catch (e) {
+      setLoadError(axiosMessage(e));
+      setState('error');
+    }
   }
 
-  useEffect(() => { void loadListings(); void api.get('/properties/landmarks').then(({ data }) => setLandmarks(data.landmarks)); }, []);
+  useEffect(() => {
+    void loadListings();
+    void api.get('/properties/landmarks').then(({ data }) => setLandmarks(data.landmarks)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setFiltersOpen(false);
+    }
+    function onPointerDown(event: MouseEvent) {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) setFiltersOpen(false);
+    }
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [filtersOpen]);
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
@@ -58,27 +101,71 @@ function Home() {
     void loadListings('', 1, { maxRent: '', houseType: '', bedrooms: '', landmark: '', maxDistanceKm: '', sort: 'newest' });
   }
 
+  function handleLandmarkChange(value: string) {
+    setLandmark(value);
+    if (value && !maxDistanceKm) setMaxDistanceKm('5');
+    if (!value) setMaxDistanceKm('');
+  }
+
+  function removeFilterChip(key: 'query' | 'maxRent' | 'houseType' | 'bedrooms' | 'landmark' | 'sort') {
+    const next = { ...appliedFilters };
+    if (key === 'query') { setQuery(''); next.query = ''; }
+    if (key === 'maxRent') { setMaxRent(''); next.maxRent = ''; }
+    if (key === 'houseType') { setHouseType(''); next.houseType = ''; }
+    if (key === 'bedrooms') { setBedrooms(''); next.bedrooms = ''; }
+    if (key === 'landmark') { setLandmark(''); setMaxDistanceKm(''); next.landmark = ''; next.maxDistanceKm = ''; }
+    if (key === 'sort') { setSort('newest'); next.sort = 'newest'; }
+    void loadListings(next.query, 1, next);
+  }
+
+  const activeChips: Array<{ key: 'query' | 'maxRent' | 'houseType' | 'bedrooms' | 'landmark' | 'sort'; label: string }> = [];
+  if (appliedFilters.query) activeChips.push({ key: 'query', label: `Neighborhood: ${appliedFilters.query}` });
+  if (appliedFilters.maxRent) activeChips.push({ key: 'maxRent', label: `Up to ${Number(appliedFilters.maxRent).toLocaleString()} ETB` });
+  if (appliedFilters.houseType) activeChips.push({ key: 'houseType', label: formatHouseType(appliedFilters.houseType) });
+  if (appliedFilters.bedrooms) activeChips.push({ key: 'bedrooms', label: `${appliedFilters.bedrooms}${appliedFilters.bedrooms === '5' ? '+' : ''} bd` });
+  if (appliedFilters.landmark) {
+    const landmarkName = landmarks.find((item) => item._id === appliedFilters.landmark)?.name || 'Selected landmark';
+    activeChips.push({ key: 'landmark', label: `Within ${appliedFilters.maxDistanceKm || '5'} km of ${landmarkName}` });
+  }
+  if (appliedFilters.sort !== 'newest') activeChips.push({ key: 'sort', label: appliedFilters.sort === 'price_asc' ? 'Rent: low to high' : 'Rent: high to low' });
+
   return <div className="site-shell">
+    <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="topbar">
       <Link className="brand" to="/"><span className="brand-mark">b.</span><span>betoch</span></Link>
-      <nav className={mobileMenu ? 'nav-links nav-open' : 'nav-links'} aria-label="Main navigation">
-        <a href="#homes" onClick={() => setMobileMenu(false)}>Find a home</a><a href="#how" onClick={() => setMobileMenu(false)}>How it works</a><a href="#about" onClick={() => setMobileMenu(false)}>About Betoch</a>
+      <nav id="main-navigation" className={mobileMenu ? 'nav-links nav-open' : 'nav-links'} aria-label="Main navigation">
+        <a href="#homes" onClick={() => setMobileMenu(false)}>Find a home</a>
+        <a href="#how" onClick={() => setMobileMenu(false)}>How it works</a>
+        <a href="#about" onClick={() => setMobileMenu(false)}>About Betoch</a>
       </nav>
-      <div className="nav-actions"><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark nav-cta" to="/register">List your property <ArrowRight size={16} /></Link></div>
-      <button className="menu-toggle" onClick={() => setMobileMenu(!mobileMenu)} aria-label={mobileMenu ? 'Close menu' : 'Open menu'}>{mobileMenu ? <X /> : <Menu />}</button>
+      <div className="nav-actions">
+        {hasSession
+          ? <><Link className="login-link" to="/contact">Contact</Link><Link className="button button-dark nav-cta" to="/dashboard">Dashboard <ArrowRight size={16} /></Link></>
+          : <><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark nav-cta" to="/register">List your property <ArrowRight size={16} /></Link></>}
+      </div>
+      <button className="menu-toggle" type="button" onClick={() => setMobileMenu(!mobileMenu)} aria-label={mobileMenu ? 'Close menu' : 'Open menu'} aria-expanded={mobileMenu} aria-controls="main-navigation">{mobileMenu ? <X /> : <Menu />}</button>
     </header>
 
-    <main>
+    <main id="main-content">
       <section className="hero">
         <div className="hero-copy">
           <div className="eyebrow"><span className="eyebrow-line" /> A better way to find home</div>
           <h1>Find a home<br />in <em>Addis.</em></h1>
           <p className="hero-description">Explore real homes across Addis Ababa, compare monthly rents, and connect directly with local landlords.</p>
-          <form className="search-box" onSubmit={submitSearch}>
+          <form className="search-box" ref={searchBoxRef} onSubmit={submitSearch}>
             <label className="search-input-wrap"><MapPinIcon /><span className="sr-only">Search by neighborhood</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try Bole or Kazanchis" aria-label="Search neighborhood" /></label>
             <button className="button button-clay search-button" type="submit"><Search size={17} /><span>Find a home</span></button>
             <button className="filter-button" type="button" aria-label={filtersOpen ? 'Close filters' : 'Open filters'} aria-expanded={filtersOpen} aria-controls="search-filters-panel" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={18} />{activeFilterCount > 0 && <span className="filter-count">{activeFilterCount}</span>}</button>
-            {filtersOpen && <div className="search-filters" id="search-filters-panel" role="group" aria-label="Property search filters"><div className="filter-panel-heading"><div><strong>Refine your search</strong><span>Homes shown are currently available.</span></div><button className="filter-clear" type="button" onClick={clearSearch}>Clear all</button></div><label>Maximum monthly rent <input type="number" min="1" placeholder="Any budget" value={maxRent} onChange={(e) => setMaxRent(e.target.value)} /></label><label>Property type<select value={houseType} onChange={(e) => setHouseType(e.target.value)}><option value="">Any type</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option><option value="OTHER">Other</option></select></label><label>Bedrooms<select value={bedrooms} onChange={(e) => setBedrooms(e.target.value)}><option value="">Any bedrooms</option>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}{n === 5 ? '+' : ''}</option>)}</select></label><label>Near a landmark<select value={landmark} onChange={(e) => setLandmark(e.target.value)}><option value="">Any landmark</option>{landmarks.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label><label>Maximum distance (km)<input type="number" min="0.1" max="100" step="0.1" placeholder="Any distance" value={maxDistanceKm} onChange={(e) => setMaxDistanceKm(e.target.value)} /></label><label>Sort homes<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price_asc">Rent: low to high</option><option value="price_desc">Rent: high to low</option></select></label><button className="button button-dark filter-apply" type="submit">Show matching homes <ArrowRight size={16} /></button></div>}
+            {filtersOpen && <div className="search-filters" id="search-filters-panel" role="group" aria-label="Property search filters">
+              <div className="filter-panel-heading"><div><strong>Refine your search</strong><span>Homes shown are currently available.</span></div><button className="filter-clear" type="button" onClick={clearSearch}>Clear all</button></div>
+              <label>Maximum monthly rent <input type="number" min="1" placeholder="Any budget" value={maxRent} onChange={(e) => setMaxRent(e.target.value)} /></label>
+              <label>Property type<select value={houseType} onChange={(e) => setHouseType(e.target.value)}><option value="">Any type</option><option value="APARTMENT">Apartment</option><option value="HOUSE">House</option><option value="STUDIO">Studio</option><option value="VILLA">Villa</option><option value="OTHER">Other</option></select></label>
+              <label>Bedrooms<select value={bedrooms} onChange={(e) => setBedrooms(e.target.value)}><option value="">Any bedrooms</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}{n === 5 ? '+' : ''}</option>)}</select></label>
+              <label>Near a landmark<select value={landmark} onChange={(e) => handleLandmarkChange(e.target.value)}><option value="">Any landmark</option>{landmarks.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label>
+              <label>Maximum distance (km)<input type="number" min="0.1" max="100" step="0.1" placeholder={landmark ? 'e.g. 5' : 'Choose a landmark first'} value={maxDistanceKm} disabled={!landmark} required={Boolean(landmark)} onChange={(e) => setMaxDistanceKm(e.target.value)} /></label>
+              <label>Sort homes<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price_asc">Rent: low to high</option><option value="price_desc">Rent: high to low</option></select></label>
+              <button className="button button-dark filter-apply" type="submit">Show matching homes <ArrowRight size={16} /></button>
+            </div>}
           </form>
           <div className="hero-note"><ShieldCheck size={16} /> Listings from local landlords. No surprises.</div>
         </div>
@@ -97,12 +184,30 @@ function Home() {
       </section>
 
       <section className="listings-section" id="homes">
-        <div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> FIND YOUR PLACE</div><h2>Homes across<br className="desktop-break" /> Addis Ababa.</h2>{state === 'ready' && <p className="results-count">{pagination.total} {pagination.total === 1 ? 'home' : 'homes'} to explore <span>·</span> Available now</p>}</div>{(query || activeFilterCount > 0) && <button type="button" onClick={clearSearch} className="text-link clear-search">Clear search <X size={16} /></button>}</div>
+        <div className="section-heading">
+          <div>
+            <div className="eyebrow"><span className="eyebrow-line" /> FIND YOUR PLACE</div>
+            <h2>Homes across<br className="desktop-break" /> Addis Ababa.</h2>
+            {state === 'ready' && <p className="results-count">{pagination.total} {pagination.total === 1 ? 'home' : 'homes'} to explore <span>·</span> Available now</p>}
+          </div>
+          {hasAnySearch && <button type="button" onClick={clearSearch} className="text-link clear-search">Clear search <X size={16} /></button>}
+        </div>
+        {activeChips.length > 0 && <div className="active-filters" aria-label="Applied filters">{activeChips.map((chip) => <button key={chip.key} type="button" className="filter-chip" onClick={() => removeFilterChip(chip.key)} aria-label={`Remove ${chip.label} filter`}><span>{chip.label}</span><X size={13} aria-hidden="true" /></button>)}</div>}
         {state === 'loading' && <div className="listing-message"><span className="spinner" /> Finding available homes…</div>}
-        {state === 'error' && <div className="listing-message listing-error"><p>We couldn’t load homes right now.</p><button className="text-link" onClick={() => void loadListings(query)}>Try again <ArrowRight size={16} /></button></div>}
-        {state === 'ready' && properties.length === 0 && <div className="listing-message empty-state"><div className="empty-icon"><Heart size={20} /></div><h3>Your next home is on its way.</h3><p>There aren’t any available listings just yet. Check back soon, or tell a landlord you know about Betoch.</p><Link to="/register" className="text-link">I have a home to list <ArrowRight size={16} /></Link></div>}
+        {state === 'error' && <div className="listing-message listing-error" role="alert"><p>{loadError || 'We couldn’t load homes right now.'}</p><button type="button" className="text-link" onClick={() => void loadListings(query.trim())}>Try again <ArrowRight size={16} /></button></div>}
+        {state === 'ready' && properties.length === 0 && <div className="listing-message empty-state">
+          <div className="empty-icon"><Heart size={20} /></div>
+          <div className="empty-copy">
+            <span className="eyebrow">{hasAnySearch ? 'NO MATCHING HOMES' : 'COMING SOON'}</span>
+            <h3>{hasAnySearch ? 'No homes match those filters.' : 'Your next home is on its way.'}</h3>
+            <p>{hasAnySearch ? 'Try increasing your monthly budget, clearing a neighborhood filter, or viewing all available homes across Addis Ababa.' : 'There aren’t any available listings just yet. Check back soon, or tell a landlord you know about Betoch.'}</p>
+            {hasAnySearch
+              ? <button type="button" onClick={clearSearch} className="button button-dark">Show all available homes <ArrowRight size={16} /></button>
+              : <Link to="/register" className="text-link">I have a home to list <ArrowRight size={16} /></Link>}
+          </div>
+        </div>}
         {state === 'ready' && properties.length > 0 && <div className="property-grid">{properties.map((property) => <PropertyCard key={property._id} property={property} priceLabel={assessments[property._id]?.label} distanceKm={distances[property._id]} />)}</div>}
-        {state === 'ready' && pagination.pages > 1 && <nav className="pagination" aria-label="Property search pages"><button type="button" className="row-action" disabled={pagination.page <= 1} onClick={() => void loadListings(query.trim(), pagination.page - 1)}>Previous</button><span>Page {pagination.page} of {pagination.pages} · {pagination.total} homes</span><button type="button" className="row-action" disabled={pagination.page >= pagination.pages} onClick={() => void loadListings(query.trim(), pagination.page + 1)}>Next</button></nav>}
+        {state === 'ready' && pagination.pages > 1 && <nav className="pagination" aria-label="Property search pages"><button type="button" className="row-action" disabled={pagination.page <= 1} onClick={() => { void loadListings(appliedFilters.query, pagination.page - 1); document.getElementById('homes')?.scrollIntoView({ behavior: 'smooth' }); }}>Previous</button><span>Page {pagination.page} of {pagination.pages} · {pagination.total} homes</span><button type="button" className="row-action" disabled={pagination.page >= pagination.pages} onClick={() => { void loadListings(appliedFilters.query, pagination.page + 1); document.getElementById('homes')?.scrollIntoView({ behavior: 'smooth' }); }}>Next</button></nav>}
       </section>
 
       <section className="how-section" id="how"><div className="how-intro"><div className="eyebrow eyebrow-light"><span className="eyebrow-line" /> The Betoch way</div><h2>A little less<br /><em>looking.</em> A lot more<br />living.</h2><p>Moving is a big enough thing. Finding your place should feel a little easier.</p><a className="button button-light" href="#homes">Find your place <ArrowRight size={16} /></a></div><div className="steps"><div className="step"><span>01</span><div><h3>Start with what matters</h3><p>Look by neighborhood, budget, and the things that make a house feel like yours.</p></div><ChevronDown size={18} /></div><div className="step"><span>02</span><div><h3>See the whole picture</h3><p>Get clear monthly rent, home details, and useful context in one place.</p></div><ChevronDown size={18} /></div><div className="step"><span>03</span><div><h3>Make a real connection</h3><p>Ask for a visit directly and hear back from the person who knows the home best.</p></div><ChevronDown size={18} /></div></div></section>
@@ -111,7 +216,7 @@ function Home() {
   </div>;
 }
 
-function MapPinIcon() { return <span className="pin-icon"><MapPin /></span>; }
+function MapPinIcon() { return <span className="pin-icon" aria-hidden="true"><MapPin /></span>; }
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const navigate = useNavigate();
