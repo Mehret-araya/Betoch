@@ -14,9 +14,12 @@ export interface Property {
   rent: number;
   houseType: string;
   bedrooms: number;
+  bathrooms?: number;
   neighborhood: { name: string; city: string } | string;
+  landmarks?: Array<{ landmark: { _id: string; name: string } | string; distanceKm: number }>;
   images: string[];
   status: 'AVAILABLE' | 'RENTED' | 'PENDING' | 'REJECTED' | 'ARCHIVED';
+  moderationNote?: string;
 }
 
 export function neighborhoodName(value: Property['neighborhood']): string {
